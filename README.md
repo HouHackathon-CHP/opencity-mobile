@@ -19,6 +19,8 @@
   <img src="https://img.shields.io/badge/Jetpack_Compose-Material3-4285F4?style=flat-square&logo=android&logoColor=white" alt="Jetpack Compose">
   <img src="https://img.shields.io/badge/MapLibre-Native-396CB2?style=flat-square" alt="MapLibre Native">
   <img src="https://img.shields.io/badge/Gradle-8.11.1-02303A?style=flat-square&logo=gradle&logoColor=white" alt="Gradle">
+  <a href="https://opencity.id.vn/"><img src="https://img.shields.io/badge/Website-opencity.id.vn-0284c7?style=flat-square" alt="Website"></a>
+  <a href="https://houhackathon-chp.github.io/opencity-documents/"><img src="https://img.shields.io/badge/Docs-OpenCity_%26_DX--OS-10b981?style=flat-square" alt="Documentation"></a>
 </p>
 
 </div>
@@ -30,6 +32,8 @@
 **OpenCity Mobile** là ứng dụng Android bản địa (**Kotlin + Jetpack Compose**) dành cho người dân và điều phối viên di động, xác thực trực tiếp qua Keycloak của [DX-OS Core](https://github.com/HouHackathon-CHP/dxos-core) và gọi API của [OpenCity Backend](https://github.com/HouHackathon-CHP/opencity-backend) qua Gateway.
 
 Dự án là một nguyên mẫu mã nguồn mở sử dụng nhận diện riêng, dữ liệu mở và dữ liệu thử nghiệm `[DEMO]`, không kết nối trực tiếp vào hệ thống nội bộ của cơ quan nhà nước.
+
+> **Tài liệu kỹ thuật đầy đủ (Kiến trúc, Cài đặt Local, API & Bảo mật):** [https://houhackathon-chp.github.io/opencity-documents/](https://houhackathon-chp.github.io/opencity-documents/)
 
 ---
 
@@ -115,3 +119,6 @@ Bản `release` chặn HTTP cleartext; trước khi phát hành cần cấu hìn
 </table>
 
 Xem hướng dẫn đóng góp tại [CONTRIBUTING.md](CONTRIBUTING.md), quy tắc ứng xử tại [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), chính sách bảo mật tại [SECURITY.md](SECURITY.md) và lịch sử thay đổi tại [CHANGELOG.md](CHANGELOG.md). Phát hành theo giấy phép **[Apache License 2.0](LICENSE)**.
+
+- **Trang web chính thức:** [https://opencity.id.vn/](https://opencity.id.vn/)
+- **Email hỗ trợ & liên hệ:** `hotro@opencity.id.vn`
