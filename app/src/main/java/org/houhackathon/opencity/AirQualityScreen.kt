@@ -81,9 +81,11 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.FillExtrusionLayer
 import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -1143,7 +1145,8 @@ private fun NearbyStationCard(
                         fontWeight = FontWeight.Bold,
                         color = OpenCityColors.TextMain,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
 
                     if (district.isNotBlank()) {
@@ -1156,6 +1159,8 @@ private fun NearbyStationCard(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = OpenCityColors.BrandAzure,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
@@ -1290,6 +1295,51 @@ private fun AirQualityMapView(
                         )
                     }
                     style.addLayer(lineLayer)
+
+                    if (style.getSource("openmaptiles") != null && style.getLayer("3d-buildings") == null) {
+                        val firstLabelId = style.layers.firstOrNull { it is SymbolLayer }?.id
+                        val heightExpr = Expression.coalesce(Expression.get("render_height"), Expression.literal(14))
+                        val baseExpr = Expression.coalesce(Expression.get("render_min_height"), Expression.literal(0))
+                        val buildingsLayer = FillExtrusionLayer("3d-buildings", "openmaptiles").apply {
+                            sourceLayer = "building"
+                            minZoom = 12f
+                            setProperties(
+                                PropertyFactory.fillExtrusionColor(
+                                    Expression.interpolate(
+                                        Expression.linear(),
+                                        heightExpr,
+                                        Expression.stop(0, Expression.color(android.graphics.Color.parseColor("#f8fafc"))),
+                                        Expression.stop(20, Expression.color(android.graphics.Color.parseColor("#e2e8f0"))),
+                                        Expression.stop(50, Expression.color(android.graphics.Color.parseColor("#cbd5e1"))),
+                                        Expression.stop(100, Expression.color(android.graphics.Color.parseColor("#94a3b8"))),
+                                        Expression.stop(250, Expression.color(android.graphics.Color.parseColor("#64748b")))
+                                    )
+                                ),
+                                PropertyFactory.fillExtrusionHeight(
+                                    Expression.interpolate(
+                                        Expression.linear(),
+                                        Expression.zoom(),
+                                        Expression.stop(12, Expression.literal(0)),
+                                        Expression.stop(13.5, heightExpr)
+                                    )
+                                ),
+                                PropertyFactory.fillExtrusionBase(
+                                    Expression.interpolate(
+                                        Expression.linear(),
+                                        Expression.zoom(),
+                                        Expression.stop(12, Expression.literal(0)),
+                                        Expression.stop(13.5, baseExpr)
+                                    )
+                                ),
+                                PropertyFactory.fillExtrusionOpacity(0.88f)
+                            )
+                        }
+                        if (firstLabelId != null) {
+                            style.addLayerBelow(buildingsLayer, firstLabelId)
+                        } else {
+                            style.addLayer(buildingsLayer)
+                        }
+                    }
 
                     val userIcon = IconFactory.getInstance(context).fromBitmap(createUserLocationMarkerBitmap(context))
                     map.addMarker(
@@ -1476,6 +1526,81 @@ private fun AirQualityMapView(
             }
         }
 
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                color = Color.White.copy(alpha = 0.95f),
+                shape = RoundedCornerShape(14.dp),
+                shadowElevation = 4.dp,
+                border = BorderStroke(1.dp, OpenCityColors.BorderColor)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    IconButton(
+                        onClick = { mapLibreMap?.animateCamera(CameraUpdateFactory.zoomIn(), 250) },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Phóng to",
+                            tint = OpenCityColors.TextMain,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    HorizontalDivider(
+                        modifier = Modifier.width(24.dp),
+                        thickness = 1.dp,
+                        color = OpenCityColors.BorderColor
+                    )
+                    IconButton(
+                        onClick = { mapLibreMap?.animateCamera(CameraUpdateFactory.zoomOut(), 250) },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Remove,
+                            contentDescription = "Thu nhỏ",
+                            tint = OpenCityColors.TextMain,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                color = Color.White.copy(alpha = 0.95f),
+                shape = CircleShape,
+                shadowElevation = 4.dp,
+                border = BorderStroke(1.dp, OpenCityColors.BorderColor)
+            ) {
+                IconButton(
+                    onClick = {
+                        mapLibreMap?.animateCamera(
+                            CameraUpdateFactory.newCameraPosition(
+                                CameraPosition.Builder()
+                                    .target(LatLng(userCoords.first, userCoords.second))
+                                    .zoom(14.2)
+                                    .tilt(40.0)
+                                    .bearing(-10.0)
+                                    .build()
+                            ),
+                            600
+                        )
+                    },
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MyLocation,
+                        contentDescription = "Vị trí của tôi",
+                        tint = OpenCityColors.BrandAzure,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+        }
+
         selectedStationOnMap?.let { st ->
             val (cleanName, district) = extractCleanNameAndDistrict(st)
             val address = st.text("address")
@@ -1520,10 +1645,10 @@ private fun AirQualityMapView(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(cleanName, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = OpenCityColors.TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(cleanName, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = OpenCityColors.TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                             if (district.isNotBlank()) {
                                 Surface(color = OpenCityColors.BrandAzureLight, shape = RoundedCornerShape(4.dp)) {
-                                    Text(district, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = OpenCityColors.BrandAzure, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+                                    Text(district, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = OpenCityColors.BrandAzure, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
                                 }
                             }
                         }

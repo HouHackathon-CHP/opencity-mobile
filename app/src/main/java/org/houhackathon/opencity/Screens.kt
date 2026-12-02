@@ -874,7 +874,7 @@ fun HomeScreen(
 
                         OutlinedButton(
 
-                            onClick = { onNavigate("dashboard") },
+                            onClick = { onNavigate("map") },
 
                             modifier = Modifier.weight(1.1f),
 
@@ -894,9 +894,9 @@ fun HomeScreen(
 
                             ) {
 
-                                Icon(imageVector = Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                                Icon(imageVector = Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
 
-                                Text(text = "Thống kê", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(text = "Bản đồ số", fontWeight = FontWeight.Bold, fontSize = 13.sp)
 
                             }
 
@@ -1098,6 +1098,69 @@ fun HomeScreen(
 
             )
 
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ShortcutTile(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Default.LocalParking,
+                iconColor = Color(0xFF2563EB),
+                iconBg = Color(0xFFEFF6FF),
+                label = "Đỗ xe",
+                badgeText = "994",
+                badgeColor = Color(0xFF2563EB),
+                onClick = { onNavigate("parking") }
+            )
+            ShortcutTile(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Default.PhoneInTalk,
+                iconColor = Color(0xFFDC2626),
+                iconBg = Color(0xFFFEF2F2),
+                label = "Đường dây nóng",
+                onClick = { onNavigate("hotlines") }
+            )
+            ShortcutTile(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Default.LocationCity,
+                iconColor = Color(0xFF059669),
+                iconBg = Color(0xFFECFDF5),
+                label = "Phường/xã số",
+                onClick = { onNavigate("digital-wards") }
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ShortcutTile(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Default.LocalHospital,
+                iconColor = Color(0xFFE11D48),
+                iconBg = Color(0xFFFFF1F2),
+                label = "Y tế",
+                badgeText = "451",
+                badgeColor = Color(0xFFE11D48),
+                onClick = { onNavigate("healthcare") }
+            )
+            ShortcutTile(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Default.School,
+                iconColor = Color(0xFF4F46E5),
+                iconBg = Color(0xFFEEF2FF),
+                label = "Trường học",
+                badgeText = "1678",
+                badgeColor = Color(0xFF4F46E5),
+                onClick = { onNavigate("education") }
+            )
+            Spacer(Modifier.weight(1f))
         }
 
 
@@ -1421,6 +1484,8 @@ fun ListScreen(
     onClick: (String) -> Unit,
 
     onLogin: (() -> Unit)? = null,
+
+    onRegister: (() -> Unit)? = null,
 
     action: (@Composable () -> Unit)? = null
 
@@ -1748,7 +1813,7 @@ fun ListScreen(
 
             val gateDesc = when (kind) {
 
-                "survey" -> "Mỗi tài khoản công dân tham gia biểu quyết một lần cho từng chủ trương. Dữ liệu tổng hợp được phân tách theo phạm vi quản lý của đơn vị bạn."
+                "survey" -> "Mỗi tài khoản công dân tham gia biểu quyết một lần cho từng chủ trương. Kết quả khảo sát được tổng hợp công khai từ ý kiến cộng đồng."
 
                 "report" -> "Hồ sơ phản ánh hiện trường được liên kết với định danh tài khoản công dân DX-OS để bảo mật thông tin và theo dõi tiến độ xử lý từ cán bộ đô thị."
 
@@ -1762,7 +1827,9 @@ fun ListScreen(
 
                 description = gateDesc,
 
-                onLogin = onLogin
+                onLogin = onLogin,
+
+                onRegister = onRegister
 
             )
 
@@ -2158,7 +2225,9 @@ fun DetailScreen(
 
     onChanged: () -> Unit,
 
-    onLogin: (() -> Unit)? = null
+    onLogin: (() -> Unit)? = null,
+
+    onRegister: (() -> Unit)? = null
 
 ) {
 
@@ -2298,7 +2367,11 @@ fun DetailScreen(
 
                 onLogin = onLogin,
 
-                onBack = onBack
+                onRegister = onRegister,
+
+                onBack = onBack,
+
+                backLabel = "Quay lại danh sách"
 
             )
 
@@ -3320,8 +3393,6 @@ fun AccountScreen(
 
     userName: String? = null,
 
-    isDispatcher: Boolean = false,
-
     roleBadge: String = "guest",
 
     roleTitle: String = "Khách vãng lai",
@@ -3336,11 +3407,7 @@ fun AccountScreen(
 
     onCatalog: () -> Unit,
 
-    onBusinessFeedback: () -> Unit = {},
-
-    onDashboard: () -> Unit = {},
-
-    onDispatcherHub: () -> Unit = {}
+    onBusinessFeedback: () -> Unit = {}
 
 ) {
 
@@ -3360,7 +3427,7 @@ fun AccountScreen(
 
         Text(
 
-            text = if (isDispatcher) "Hồ sơ Cán bộ tác nghiệp" else "Hồ sơ công dân",
+            text = "Hồ sơ công dân",
 
             style = MaterialTheme.typography.titleLarge,
 
@@ -3422,15 +3489,7 @@ fun AccountScreen(
 
                         Surface(
 
-                            color = when {
-
-                                isDispatcher -> Color(0x33818CF8)
-
-                                signedIn -> Color(0x3310B981)
-
-                                else -> Color(0x333B82F6)
-
-                            },
+                            color = if (signedIn) Color(0x3310B981) else Color(0x333B82F6),
 
                             shape = RoundedCornerShape(10.dp)
 
@@ -3438,15 +3497,7 @@ fun AccountScreen(
 
                             Text(
 
-                                text = when {
-
-                                    isDispatcher -> "✓ CÁN BỘ ĐIỀU PHỐI DX-OS"
-
-                                    signedIn -> "✓ ĐÃ ĐỊNH DANH DX-OS"
-
-                                    else -> "CHẾ ĐỘ KHÁCH"
-
-                                },
+                                text = if (signedIn) "✓ ĐÃ ĐỊNH DANH DX-OS" else "CHẾ ĐỘ KHÁCH",
 
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
 
@@ -3454,15 +3505,7 @@ fun AccountScreen(
 
                                 fontWeight = FontWeight.Bold,
 
-                                color = when {
-
-                                    isDispatcher -> Color(0xFFA5B4FC)
-
-                                    signedIn -> Color(0xFF6EE7B7)
-
-                                    else -> Color(0xFF93C5FD)
-
-                                }
+                                color = if (signedIn) Color(0xFF6EE7B7) else Color(0xFF93C5FD)
 
                             )
 
@@ -3478,15 +3521,7 @@ fun AccountScreen(
 
                     Text(
 
-                        text = when {
-
-                            isDispatcher -> "HỒ SƠ CÁN BỘ ĐIỀU PHỐI & TÁC NGHIỆP"
-
-                            signedIn -> "HỒ SƠ TÀI KHOẢN ĐỊNH DANH"
-
-                            else -> "PHIÊN DUYỆT CÔNG KHAI"
-
-                        },
+                        text = if (signedIn) "HỒ SƠ TÀI KHOẢN ĐỊNH DANH" else "PHIÊN DUYỆT CÔNG KHAI",
 
                         fontSize = 11.sp,
 
@@ -3552,15 +3587,7 @@ fun AccountScreen(
 
                             fontWeight = FontWeight.Bold,
 
-                            color = when {
-
-                                isDispatcher -> Color(0xFFA5B4FC)
-
-                                signedIn -> Color(0xFF6EE7B7)
-
-                                else -> Color(0xFF93C5FD)
-
-                            }
+                            color = if (signedIn) Color(0xFF6EE7B7) else Color(0xFF93C5FD)
 
                         )
 
@@ -3646,22 +3673,6 @@ fun AccountScreen(
 
                 MenuItem(
 
-                    icon = Icons.Default.Speed,
-
-                    iconColor = OpenCityColors.BrandCyan,
-
-                    title = "Dashboard Thống kê Đô thị",
-
-                    subtitle = "Biểu đồ tiến độ xử lý phản ánh theo quận/huyện, thời gian TB & hài lòng",
-
-                    onClick = onDashboard
-
-                )
-
-                HorizontalDivider(color = OpenCityColors.BorderColor)
-
-                MenuItem(
-
                     icon = Icons.Default.Category,
 
                     iconColor = OpenCityColors.BrandAmberDark,
@@ -3673,26 +3684,6 @@ fun AccountScreen(
                     onClick = onCatalog
 
                 )
-
-                if (isDispatcher) {
-
-                    HorizontalDivider(color = OpenCityColors.BorderColor)
-
-                    MenuItem(
-
-                        icon = Icons.Default.SupportAgent,
-
-                        iconColor = Color(0xFF2563EB),
-
-                        title = "Tác nghiệp Cán bộ",
-
-                        subtitle = "Phân luồng hồ sơ hiện trường bằng AI & Duyệt lịch tiếp dân trực tuyến",
-
-                        onClick = onDispatcherHub
-
-                    )
-
-                }
 
             }
 
@@ -3739,70 +3730,6 @@ fun AccountScreen(
             }
 
         } else {
-
-            Surface(
-
-                color = OpenCityColors.BrandAzureLight,
-
-                shape = RoundedCornerShape(16.dp),
-
-                border = BorderStroke(1.dp, OpenCityColors.BrandAzureBorder),
-
-                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
-
-            ) {
-
-                Row(
-
-                    modifier = Modifier.padding(14.dp),
-
-                    verticalAlignment = Alignment.CenterVertically,
-
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-
-                ) {
-
-                    Box(
-
-                        modifier = Modifier
-
-                            .size(36.dp)
-
-                            .clip(CircleShape)
-
-                            .background(OpenCityColors.BrandAzure),
-
-                        contentAlignment = Alignment.Center
-
-                    ) {
-
-                        Icon(Icons.Default.Explore, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-
-                    }
-
-                    Column(modifier = Modifier.weight(1f)) {
-
-                        Text("Chế độ Khách tra cứu", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = OpenCityColors.BrandAzureDark)
-
-                        Text(
-
-                            "Bạn có thể tra cứu thông tin dịch vụ công, giao thông, môi trường mà không cần tài khoản. Đăng nhập hoặc đăng ký để gửi phản ánh hiện trường.",
-
-                            fontSize = 11.sp,
-
-                            color = OpenCityColors.TextSecondary,
-
-                            lineHeight = 16.sp
-
-                        )
-
-                    }
-
-                }
-
-            }
-
-
 
             Button(
 
@@ -4344,13 +4271,23 @@ private fun CatalogServiceItem(
 
 
 
+private fun isCatalogServiceAvailableForCitizen(service: JSONObject): Boolean {
+
+    if (service.text("status") != "available") return false
+
+    val id = service.text("id")
+
+    return id != "dispatcher-hub" && id != "municipal-dashboard"
+
+}
+
+
+
 @Composable
 
 fun CatalogScreen(
 
     signedIn: Boolean = false,
-
-    isDispatcher: Boolean = false,
 
     onBack: () -> Unit,
 
@@ -4784,28 +4721,6 @@ fun CatalogScreen(
 
                 FilterChip(
 
-                    selected = selectedFilter == "available",
-
-                    onClick = { selectedFilter = "available" },
-
-                    label = { Text("Trực tuyến", fontSize = 12.sp, fontWeight = if (selectedFilter == "available") FontWeight.Bold else FontWeight.Normal) },
-
-                    colors = FilterChipDefaults.filterChipColors(
-
-                        selectedContainerColor = Color(0xFFF0FDF4),
-
-                        selectedLabelColor = Color(0xFF15803D)
-
-                    )
-
-                )
-
-            }
-
-            item {
-
-                FilterChip(
-
                     selected = selectedFilter == "offline",
 
                     onClick = { selectedFilter = "offline" },
@@ -4817,28 +4732,6 @@ fun CatalogScreen(
                         selectedContainerColor = Color(0xFFF0F9FF),
 
                         selectedLabelColor = Color(0xFF0369A1)
-
-                    )
-
-                )
-
-            }
-
-            item {
-
-                FilterChip(
-
-                    selected = selectedFilter == "planned",
-
-                    onClick = { selectedFilter = "planned" },
-
-                    label = { Text("Sắp triển khai", fontSize = 12.sp, fontWeight = if (selectedFilter == "planned") FontWeight.Bold else FontWeight.Normal) },
-
-                    colors = FilterChipDefaults.filterChipColors(
-
-                        selectedContainerColor = Color(0xFFFFFBEB),
-
-                        selectedLabelColor = Color(0xFFB45309)
 
                     )
 
@@ -4874,15 +4767,9 @@ fun CatalogScreen(
 
                         val s = services.optJSONObject(j) ?: continue
 
-                        when (selectedFilter) {
+                        if (!isCatalogServiceAvailableForCitizen(s)) continue
 
-                            "available" -> if (s.text("status") != "available") continue
-
-                            "offline" -> if (!CatalogCacheManager.isOfflineCapable(s)) continue
-
-                            "planned" -> if (s.text("status") != "planned") continue
-
-                        }
+                        if (selectedFilter == "offline" && !CatalogCacheManager.isOfflineCapable(s)) continue
 
                         if (searchQuery.isNotBlank()) {
 
@@ -4938,15 +4825,9 @@ fun CatalogScreen(
 
                         if (s.text("category") != cId) continue
 
-                        when (selectedFilter) {
+                        if (!isCatalogServiceAvailableForCitizen(s)) continue
 
-                            "available" -> if (s.text("status") != "available") continue
-
-                            "offline" -> if (!CatalogCacheManager.isOfflineCapable(s)) continue
-
-                            "planned" -> if (s.text("status") != "planned") continue
-
-                        }
+                        if (selectedFilter == "offline" && !CatalogCacheManager.isOfflineCapable(s)) continue
 
                         if (searchQuery.isNotBlank()) {
 
@@ -5034,7 +4915,7 @@ fun CatalogScreen(
 
                         val s = services.optJSONObject(j) ?: continue
 
-                        if (s.text("id") in pinnedIds) {
+                        if (s.text("id") in pinnedIds && isCatalogServiceAvailableForCitizen(s)) {
 
                             pinnedServices.add(s)
 
@@ -5184,19 +5065,9 @@ fun CatalogScreen(
 
                         if (s.text("category") != catId) continue
 
+                        if (!isCatalogServiceAvailableForCitizen(s)) continue
 
-
-                        // Filter check
-
-                        when (selectedFilter) {
-
-                            "available" -> if (s.text("status") != "available") continue
-
-                            "offline" -> if (!CatalogCacheManager.isOfflineCapable(s)) continue
-
-                            "planned" -> if (s.text("status") != "planned") continue
-
-                        }
+                        if (selectedFilter == "offline" && !CatalogCacheManager.isOfflineCapable(s)) continue
 
 
 
@@ -5450,25 +5321,23 @@ fun CatalogScreen(
 
         val route = service.text("route").removePrefix("/")
 
-        val isDispatcherOnly = route == "dispatcher-hub"
-
         val canNavigate = isAvailable && (
 
             route in setOf(
 
                 "reports", "news", "map", "surveys", "appointments",
 
-                "administrative-feedback", "air-quality", "find-bus", "bus-routes", "hotlines",
+                "administrative-feedback", "air-quality", "parking", "healthcare", "education", "find-bus", "bus-routes", "hotlines",
 
                 "communications", "community-groups", "social-feedback", "digital-wards",
 
-                "new-report", "notifications", "business-feedback", "dashboard"
+                "new-report", "notifications", "business-feedback"
 
-            ) || (isDispatcherOnly && isDispatcher)
+            )
 
         )
 
-        val requiresAuth = route in setOf("reports", "appointments", "administrative-feedback", "new-report", "dispatcher-hub")
+        val requiresAuth = route in setOf("reports", "appointments", "administrative-feedback", "new-report")
 
         val isOffline = CatalogCacheManager.isOfflineCapable(service)
 
@@ -5876,49 +5745,7 @@ fun CatalogScreen(
 
 
 
-                    if (isDispatcherOnly && !isDispatcher) {
-
-                        Surface(
-
-                            color = Color(0xFFEFF6FF),
-
-                            shape = RoundedCornerShape(8.dp),
-
-                            border = BorderStroke(1.dp, Color(0xFFBFDBFE)),
-
-                            modifier = Modifier.fillMaxWidth()
-
-                        ) {
-
-                            Row(
-
-                                modifier = Modifier.padding(10.dp),
-
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-
-                                verticalAlignment = Alignment.CenterVertically
-
-                            ) {
-
-                                Icon(Icons.Outlined.AdminPanelSettings, contentDescription = null, tint = Color(0xFF2563EB), modifier = Modifier.size(18.dp))
-
-                                Text(
-
-                                    text = "Dịch vụ tác nghiệp nội bộ dành riêng cho Cán bộ điều phối hiện trường (reports_dispatcher). Vui lòng đăng nhập với tài khoản Cán bộ để truy cập.",
-
-                                    fontSize = 11.sp,
-
-                                    color = Color(0xFF1E40AF),
-
-                                    lineHeight = 15.sp
-
-                                )
-
-                            }
-
-                        }
-
-                    } else if (!signedIn && requiresAuth) {
+                    if (!signedIn && requiresAuth) {
 
                         Surface(
 
@@ -5968,29 +5795,7 @@ fun CatalogScreen(
 
             confirmButton = {
 
-                if (isDispatcherOnly && !isDispatcher) {
-
-                    Button(
-
-                        onClick = {
-
-                            inspectService = null
-
-                            onLogin()
-
-                        },
-
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
-
-                        shape = RoundedCornerShape(10.dp)
-
-                    ) {
-
-                        Text("Đăng nhập Cán bộ", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-
-                    }
-
-                } else if (canNavigate) {
+                if (canNavigate) {
 
                     if (!signedIn && requiresAuth) {
 
@@ -6274,7 +6079,11 @@ internal fun LoginGateCard(
 
     onLogin: (() -> Unit)? = null,
 
-    onBack: (() -> Unit)? = null
+    onRegister: (() -> Unit)? = null,
+
+    onBack: (() -> Unit)? = null,
+
+    backLabel: String = "Quay lại"
 
 ) {
 
@@ -6284,21 +6093,21 @@ internal fun LoginGateCard(
 
             .fillMaxWidth()
 
-            .padding(vertical = 12.dp),
+            .padding(vertical = 8.dp),
 
         color = Color.White,
 
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
 
         border = BorderStroke(1.dp, OpenCityColors.BorderColor),
 
-        shadowElevation = 1.dp
+        shadowElevation = 2.dp
 
     ) {
 
         Column(
 
-            modifier = Modifier.padding(24.dp),
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 26.dp),
 
             horizontalAlignment = Alignment.CenterHorizontally,
 
@@ -6310,9 +6119,9 @@ internal fun LoginGateCard(
 
                 shape = CircleShape,
 
-                color = OpenCityColors.BrandAzure.copy(alpha = 0.1f),
+                color = OpenCityColors.BrandAzureLight,
 
-                modifier = Modifier.size(56.dp)
+                modifier = Modifier.size(60.dp)
 
             ) {
 
@@ -6340,9 +6149,9 @@ internal fun LoginGateCard(
 
                 shape = RoundedCornerShape(20.dp),
 
-                color = Color(0xFFF1F5F9),
+                color = OpenCityColors.BrandAzureLight,
 
-                border = BorderStroke(1.dp, Color(0xFFCBD5E1))
+                border = BorderStroke(1.dp, OpenCityColors.BrandAzureBorder)
 
             ) {
 
@@ -6350,13 +6159,13 @@ internal fun LoginGateCard(
 
                     text = "XÁC THỰC TÀI KHOẢN CÔNG DÂN",
 
-                    fontSize = 11.sp,
+                    fontSize = 10.5.sp,
 
                     fontWeight = FontWeight.Bold,
 
-                    color = Color(0xFF475569),
+                    color = OpenCityColors.BrandAzureDark,
 
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
 
                 )
 
@@ -6368,7 +6177,7 @@ internal fun LoginGateCard(
 
                 text = title,
 
-                fontSize = 16.sp,
+                fontSize = 17.sp,
 
                 fontWeight = FontWeight.Bold,
 
@@ -6390,7 +6199,7 @@ internal fun LoginGateCard(
 
                 textAlign = TextAlign.Center,
 
-                lineHeight = 18.sp
+                lineHeight = 19.sp
 
             )
 
@@ -6406,11 +6215,11 @@ internal fun LoginGateCard(
 
                     onClick = onLogin,
 
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
 
                     colors = ButtonDefaults.buttonColors(containerColor = OpenCityColors.BrandAzure),
 
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(12.dp)
 
                 ) {
 
@@ -6426,25 +6235,99 @@ internal fun LoginGateCard(
 
 
 
-            if (onBack != null) {
+            if (onRegister != null) {
 
                 OutlinedButton(
 
-                    onClick = onBack,
+                    onClick = onRegister,
 
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
 
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(12.dp),
+
+                    border = BorderStroke(1.dp, OpenCityColors.BrandAzureBorder),
+
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = OpenCityColors.BrandAzure)
 
                 ) {
 
-                    Text("Quay lại danh sách", fontSize = 13.sp, color = OpenCityColors.TextSecondary)
+                    Text("Đăng ký tài khoản công dân", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+
+                }
+
+            }
+
+
+
+            if (onBack != null) {
+
+                TextButton(
+
+                    onClick = onBack,
+
+                    modifier = Modifier.fillMaxWidth()
+
+                ) {
+
+                    Text(backLabel, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = OpenCityColors.TextSecondary)
 
                 }
 
             }
 
         }
+
+    }
+
+}
+
+
+
+@Composable
+
+internal fun AuthRequiredScreen(
+
+    title: String,
+
+    description: String,
+
+    onLogin: () -> Unit,
+
+    onRegister: () -> Unit,
+
+    onBack: () -> Unit
+
+) {
+
+    Box(
+
+        modifier = Modifier
+
+            .fillMaxSize()
+
+            .background(OpenCityColors.SurfaceBg)
+
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+
+        contentAlignment = Alignment.Center
+
+    ) {
+
+        LoginGateCard(
+
+            title = title,
+
+            description = description,
+
+            onLogin = onLogin,
+
+            onRegister = onRegister,
+
+            onBack = onBack,
+
+            backLabel = "Quay lại"
+
+        )
 
     }
 
