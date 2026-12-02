@@ -32,12 +32,14 @@ class ApiClient(private val context: Context, val auth: AuthManager) {
     private val http = OkHttpClient.Builder().callTimeout(25, TimeUnit.SECONDS).build()
     private val publicCollections = setOf(
         "/bulletins", "/hotlines", "/air-quality/summary", "/air-quality/stations",
-        "/bus/routes", "/bus/stops", "/bus/find", "/bus/audit"
+        "/bus/routes", "/bus/stops", "/bus/find", "/bus/audit",
+        "/parking", "/parking/categories", "/parking/districts", "/parking/footprints"
     )
     private val publicDetails = listOf(
         Regex("^/bulletins/[A-Za-z0-9_.:-]{1,128}$"),
         Regex("^/air-quality/stations/[A-Za-z0-9_.:-]{1,128}$"),
-        Regex("^/bus/(routes|stops)/[A-Za-z0-9_.:-]{1,128}$")
+        Regex("^/bus/(routes|stops)/[A-Za-z0-9_.:-]{1,128}$"),
+        Regex("^/parking/[A-Za-z0-9_.:-]{1,128}$")
     )
 
     fun isPublicRead(path: String): Boolean {
@@ -117,6 +119,11 @@ class ApiClient(private val context: Context, val auth: AuthManager) {
         val array = JSONArray(request(path))
         return (0 until array.length()).map { array.getJSONObject(it) }
     }
+    suspend fun stringList(path: String): List<String> {
+        val array = JSONArray(request(path))
+        return (0 until array.length()).mapNotNull { array.optString(it).takeIf { s -> s.isNotBlank() } }
+    }
+    suspend fun raw(path: String): String = request(path)
     suspend fun item(path: String): JSONObject = JSONObject(request(path))
     suspend fun answer(surveyId: String, optionId: String): JSONObject = itemPost(
         "/surveys/$surveyId/answers", JSONObject().put("option_id", optionId))

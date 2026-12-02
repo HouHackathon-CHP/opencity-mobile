@@ -50,7 +50,7 @@
     { "id": "find-bus", "category": "transport", "name": "Mạng lưới xe buýt Hà Nội", "description": "Tra cứu 184 tuyến xe, 5.052 trạm dừng, giờ chạy, giá vé.", "icon": "BusFront", "kind": "native", "status": "available", "route": "/find-bus" },
     { "id": "airport-bus", "category": "transport", "name": "Vé xe buýt sân bay", "description": "Điểm kết nối đặt vé chuyên tuyến.", "icon": "Plane", "kind": "connector", "status": "needs-integration" },
     { "id": "bus-routes", "category": "transport", "name": "Tra cứu tuyến xe buýt", "description": "Tra cứu 184 tuyến buýt thường, BRT và VinBus điện.", "icon": "Route", "kind": "native", "status": "available", "route": "/find-bus" },
-    { "id": "parking", "category": "transport", "name": "Tra cứu điểm đỗ", "description": "Tìm bãi và điểm đỗ xe.", "icon": "ParkingCircle", "kind": "connector", "status": "needs-integration" },
+    { "id": "parking", "category": "transport", "name": "Tra cứu điểm đỗ xe", "description": "Tìm 994 bãi đỗ ô tô, xe máy và điểm đỗ lòng đường gần bạn trên bản đồ 3D.", "icon": "ParkingCircle", "kind": "native", "status": "available", "route": "/parking" },
     { "id": "traffic-info", "category": "transport", "name": "Thông tin giao thông", "description": "Tin tức và tình trạng giao thông.", "icon": "TrafficCone", "kind": "connector", "status": "needs-integration" },
 
     { "id": "health-record", "category": "health", "name": "Sổ sức khỏe điện tử", "description": "Kết nối hồ sơ sức khỏe khi được cấp quyền.", "icon": "ClipboardPlus", "kind": "connector", "status": "needs-integration" },

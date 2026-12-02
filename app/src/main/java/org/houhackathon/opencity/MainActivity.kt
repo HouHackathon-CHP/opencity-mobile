@@ -800,6 +800,8 @@ private fun OpenCityApp(
 
                         "air-quality" -> AirQualityScreen(api = api, revision = revision)
 
+                        "parking" -> ParkingScreen(api = api, revision = revision)
+
                         "find-bus" -> BusNetworkScreen(api = api, revision = revision, initialTab = "plan")
 
                         "bus-routes" -> BusNetworkScreen(api = api, revision = revision, initialTab = "routes")
@@ -1075,6 +1077,8 @@ private fun pageTitle(page: String, detailKind: String = ""): String = when (pag
     "business-feedback" -> "Doanh nghiệp kiến nghị"
 
     "air-quality" -> "Chất lượng không khí AQI"
+
+    "parking" -> "Bãi đỗ xe"
 
     "find-bus" -> "Mạng lưới xe buýt"
 

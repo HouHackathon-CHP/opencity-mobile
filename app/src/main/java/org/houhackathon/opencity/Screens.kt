@@ -1100,6 +1100,40 @@ fun HomeScreen(
 
         }
 
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ShortcutTile(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Default.LocalParking,
+                iconColor = Color(0xFF2563EB),
+                iconBg = Color(0xFFEFF6FF),
+                label = "Đỗ xe",
+                badgeText = "994",
+                badgeColor = Color(0xFF2563EB),
+                onClick = { onNavigate("parking") }
+            )
+            ShortcutTile(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Default.PhoneInTalk,
+                iconColor = Color(0xFFDC2626),
+                iconBg = Color(0xFFFEF2F2),
+                label = "Đường dây nóng",
+                onClick = { onNavigate("hotlines") }
+            )
+            ShortcutTile(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Default.LocationCity,
+                iconColor = Color(0xFF059669),
+                iconBg = Color(0xFFECFDF5),
+                label = "Phường/xã số",
+                onClick = { onNavigate("digital-wards") }
+            )
+        }
+
 
 
         error?.let {
@@ -5264,7 +5298,7 @@ fun CatalogScreen(
 
                 "reports", "news", "map", "surveys", "appointments",
 
-                "administrative-feedback", "air-quality", "find-bus", "bus-routes", "hotlines",
+                "administrative-feedback", "air-quality", "parking", "find-bus", "bus-routes", "hotlines",
 
                 "communications", "community-groups", "social-feedback", "digital-wards",
 
