@@ -55,7 +55,7 @@
 
     { "id": "health-record", "category": "health", "name": "Sổ sức khỏe điện tử", "description": "Kết nối hồ sơ sức khỏe khi được cấp quyền.", "icon": "ClipboardPlus", "kind": "connector", "status": "needs-integration" },
     { "id": "medical-info", "category": "health", "name": "Thông tin khám chữa bệnh", "description": "Tra cứu thông tin dịch vụ y tế.", "icon": "HeartPulse", "kind": "connector", "status": "needs-integration" },
-    { "id": "health-facilities", "category": "health", "name": "Cơ sở y tế", "description": "Danh mục và bản đồ cơ sở y tế.", "icon": "Hospital", "kind": "connector", "status": "needs-integration" },
+    { "id": "health-facilities", "category": "health", "name": "Cơ sở y tế", "description": "Tra cứu 451 bệnh viện, phòng khám và điểm cấp cứu 24/7 trên bản đồ 3D.", "icon": "Hospital", "kind": "native", "status": "available", "route": "/healthcare" },
     { "id": "insurance", "category": "health", "name": "Bảo hiểm xã hội", "description": "Điểm truy cập dịch vụ bảo hiểm xã hội.", "icon": "HeartHandshake", "kind": "link", "status": "needs-integration" },
     { "id": "pharmacies", "category": "health", "name": "Cơ sở dược", "description": "Tra cứu cơ sở dược.", "icon": "Pill", "kind": "connector", "status": "needs-integration" },
     { "id": "health-portal", "category": "health", "name": "Cổng sức khỏe", "description": "Thông tin sức khỏe từ đơn vị cung cấp.", "icon": "Globe", "kind": "link", "status": "needs-integration" },

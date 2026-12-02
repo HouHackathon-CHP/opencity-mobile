@@ -1134,6 +1134,26 @@ fun HomeScreen(
             )
         }
 
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ShortcutTile(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Default.LocalHospital,
+                iconColor = Color(0xFFE11D48),
+                iconBg = Color(0xFFFFF1F2),
+                label = "Y tế",
+                badgeText = "451",
+                badgeColor = Color(0xFFE11D48),
+                onClick = { onNavigate("healthcare") }
+            )
+            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.weight(1f))
+        }
+
 
 
         error?.let {
@@ -5298,7 +5318,7 @@ fun CatalogScreen(
 
                 "reports", "news", "map", "surveys", "appointments",
 
-                "administrative-feedback", "air-quality", "parking", "find-bus", "bus-routes", "hotlines",
+                "administrative-feedback", "air-quality", "parking", "healthcare", "find-bus", "bus-routes", "hotlines",
 
                 "communications", "community-groups", "social-feedback", "digital-wards",
 

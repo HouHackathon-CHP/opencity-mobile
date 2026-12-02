@@ -33,13 +33,15 @@ class ApiClient(private val context: Context, val auth: AuthManager) {
     private val publicCollections = setOf(
         "/bulletins", "/hotlines", "/air-quality/summary", "/air-quality/stations",
         "/bus/routes", "/bus/stops", "/bus/find", "/bus/audit",
-        "/parking", "/parking/categories", "/parking/districts", "/parking/footprints"
+        "/parking", "/parking/categories", "/parking/districts", "/parking/footprints",
+        "/facilities"
     )
     private val publicDetails = listOf(
         Regex("^/bulletins/[A-Za-z0-9_.:-]{1,128}$"),
         Regex("^/air-quality/stations/[A-Za-z0-9_.:-]{1,128}$"),
         Regex("^/bus/(routes|stops)/[A-Za-z0-9_.:-]{1,128}$"),
-        Regex("^/parking/[A-Za-z0-9_.:-]{1,128}$")
+        Regex("^/parking/[A-Za-z0-9_.:-]{1,128}$"),
+        Regex("^/facilities/[A-Za-z0-9_.:-]{1,128}$")
     )
 
     fun isPublicRead(path: String): Boolean {
