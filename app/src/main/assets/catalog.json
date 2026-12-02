@@ -74,8 +74,8 @@
     { "id": "gis-urban-map", "category": "planning", "name": "Bản đồ Đô thị số GIS Đa tầng", "description": "Tra cứu trực quan các lớp phản ánh, trạm quan trắc AQI, lộ trình xe buýt và ranh giới hành chính.", "icon": "Layers", "kind": "native", "status": "available", "route": "/map" },
     { "id": "land-use", "category": "planning", "name": "Quy hoạch sử dụng đất", "description": "Tra cứu lớp dữ liệu quy hoạch được công bố.", "icon": "MapPinned", "kind": "connector", "status": "needs-integration" },
 
-    { "id": "tourism-map", "category": "tourism", "name": "Bản đồ du lịch", "description": "Khám phá điểm đến và hành trình.", "icon": "Map", "kind": "connector", "status": "needs-integration" },
-    { "id": "heritage-map", "category": "tourism", "name": "Bản đồ di tích", "description": "Tra cứu di tích lịch sử, văn hóa.", "icon": "Castle", "kind": "connector", "status": "needs-integration" },
+    { "id": "tourism-map", "category": "tourism", "name": "Bản đồ du lịch", "description": "Khám phá 387 điểm du lịch, bảo tàng, không gian văn hóa trên bản đồ 3D.", "icon": "Map", "kind": "native", "status": "available", "route": "/tourism" },
+    { "id": "heritage-map", "category": "tourism", "name": "Bản đồ di tích", "description": "Tra cứu di tích lịch sử, chùa & đền cổ và tìm lộ trình di chuyển.", "icon": "Castle", "kind": "native", "status": "available", "route": "/tourism" },
     { "id": "tourism-app", "category": "tourism", "name": "Ứng dụng du lịch", "description": "Điểm truy cập hệ sinh thái du lịch.", "icon": "Compass", "kind": "link", "status": "needs-integration" },
 
     { "id": "ocop-map", "category": "agriculture", "name": "Bản đồ OCOP", "description": "Khám phá sản phẩm OCOP theo địa bàn.", "icon": "MapPin", "kind": "connector", "status": "needs-integration" },

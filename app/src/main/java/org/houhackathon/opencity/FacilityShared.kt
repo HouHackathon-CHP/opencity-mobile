@@ -1244,7 +1244,7 @@ internal fun FacilityDetailDialog(
     }
 }
 
-private fun createFacilityBadgeBitmap(context: Context, text: String, hexColor: String, dpSize: Int): Bitmap {
+internal fun createFacilityBadgeBitmap(context: Context, text: String, hexColor: String, dpSize: Int): Bitmap {
     val density = context.resources.displayMetrics.density
     val size = (dpSize * density).toInt()
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -1270,7 +1270,7 @@ private fun createFacilityBadgeBitmap(context: Context, text: String, hexColor: 
     return bitmap
 }
 
-private fun createFacilityUserDot(context: Context): Bitmap {
+internal fun createFacilityUserDot(context: Context): Bitmap {
     val density = context.resources.displayMetrics.density
     val size = (26 * density).toInt()
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)

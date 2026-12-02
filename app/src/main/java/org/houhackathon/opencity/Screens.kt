@@ -1160,7 +1160,16 @@ fun HomeScreen(
                 badgeColor = Color(0xFF4F46E5),
                 onClick = { onNavigate("education") }
             )
-            Spacer(Modifier.weight(1f))
+            ShortcutTile(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Default.AccountBalance,
+                iconColor = Color(0xFFBE123C),
+                iconBg = Color(0xFFFFF1F2),
+                label = "Du lịch",
+                badgeText = "387",
+                badgeColor = Color(0xFFBE123C),
+                onClick = { onNavigate("tourism") }
+            )
         }
 
 
@@ -5327,7 +5336,7 @@ fun CatalogScreen(
 
                 "reports", "news", "map", "surveys", "appointments",
 
-                "administrative-feedback", "air-quality", "parking", "healthcare", "education", "find-bus", "bus-routes", "hotlines",
+                "administrative-feedback", "air-quality", "parking", "healthcare", "education", "tourism", "find-bus", "bus-routes", "hotlines",
 
                 "communications", "community-groups", "social-feedback", "digital-wards",
 
