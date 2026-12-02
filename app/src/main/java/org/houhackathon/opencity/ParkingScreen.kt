@@ -66,6 +66,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import org.maplibre.android.MapLibre
 import org.maplibre.android.annotations.IconFactory
@@ -73,6 +74,7 @@ import org.maplibre.android.annotations.MarkerOptions
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
@@ -80,11 +82,165 @@ import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.FillExtrusionLayer
 import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.coroutines.resume
 import kotlin.math.*
+
+private data class RoutePoint(
+    val label: String,
+    val lat: Double,
+    val lon: Double,
+    val subtitle: String = ""
+)
+
+private data class RouteStep(
+    val instruction: String,
+    val street: String,
+    val distanceMeters: Double
+)
+
+private data class RoadRouteResult(
+    val geometryGeoJson: String,
+    val distanceMeters: Double,
+    val durationSeconds: Double,
+    val boundsPoints: List<LatLng>,
+    val steps: List<RouteStep>
+)
+
+private fun translateOsrmManeuver(type: String, modifier: String, street: String): String {
+    val road = if (street.isNotBlank()) " vào $street" else ""
+    val dir = when (modifier) {
+        "left" -> "trái"
+        "right" -> "phải"
+        "slight left" -> "nhẹ sang trái"
+        "slight right" -> "nhẹ sang phải"
+        "sharp left" -> "gắt sang trái"
+        "sharp right" -> "gắt sang phải"
+        "uturn" -> "quay đầu"
+        else -> "thẳng"
+    }
+    return when (type) {
+        "depart" -> "Xuất phát${if (street.isNotBlank()) " trên $street" else ""}"
+        "arrive" -> "Đã đến điểm đỗ xe"
+        "turn", "end of road", "fork", "on ramp", "off ramp" ->
+            if (dir == "thẳng") "Đi thẳng$road" else "Rẽ $dir$road"
+        "roundabout", "rotary" -> "Vào vòng xuyến, rẽ $dir$road"
+        "merge" -> "Nhập làn$road"
+        "continue", "new name" ->
+            if (dir == "thẳng") "Đi tiếp${if (street.isNotBlank()) " theo $street" else ""}" else "Chếch $dir$road"
+        else -> "Đi tiếp${if (street.isNotBlank()) " theo $street" else ""}"
+    }
+}
+
+private val routingHttpClient = okhttp3.OkHttpClient.Builder()
+    .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+    .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+    .callTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+    .build()
+
+private suspend fun fetchOsrmRoadRoute(
+    from: RoutePoint,
+    to: RoutePoint,
+    profile: String
+): RoadRouteResult = withContext(Dispatchers.IO) {
+    val coordsPart = "${from.lon},${from.lat};${to.lon},${to.lat}"
+    val urls = if (profile == "foot") {
+        listOf(
+            "https://routing.openstreetmap.de/routed-foot/route/v1/foot/$coordsPart?overview=full&geometries=geojson&steps=true",
+            "https://router.project-osrm.org/route/v1/foot/$coordsPart?overview=full&geometries=geojson&steps=true"
+        )
+    } else {
+        listOf(
+            "https://routing.openstreetmap.de/routed-car/route/v1/driving/$coordsPart?overview=full&geometries=geojson&steps=true",
+            "https://router.project-osrm.org/route/v1/driving/$coordsPart?overview=full&geometries=geojson&steps=true"
+        )
+    }
+
+    var lastError: Exception? = null
+    var body: String? = null
+    for (urlStr in urls) {
+        try {
+            val req = okhttp3.Request.Builder()
+                .url(urlStr)
+                .header("User-Agent", "OpenCity-Android/1.0")
+                .build()
+            routingHttpClient.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val text = resp.body?.string()
+                    if (!text.isNullOrBlank()) {
+                        body = text
+                    }
+                }
+            }
+            if (body != null) break
+        } catch (e: Exception) {
+            lastError = e
+        }
+    }
+    if (body == null) {
+        throw lastError ?: IllegalStateException("Không kết nối được máy chủ chỉ đường")
+    }
+    val root = JSONObject(body!!)
+    if (root.optString("code") != "Ok") {
+        throw IllegalStateException("Không tìm được lộ trình phù hợp")
+    }
+    val route = root.getJSONArray("routes").getJSONObject(0)
+    val geometry = route.getJSONObject("geometry")
+    val coords = geometry.getJSONArray("coordinates")
+    val boundsPoints = buildList {
+        for (i in 0 until coords.length()) {
+            val pt = coords.getJSONArray(i)
+            add(LatLng(pt.getDouble(1), pt.getDouble(0)))
+        }
+    }
+    val steps = buildList {
+        val legs = route.optJSONArray("legs")
+        if (legs != null && legs.length() > 0) {
+            val rawSteps = legs.getJSONObject(0).optJSONArray("steps")
+            if (rawSteps != null) {
+                for (i in 0 until rawSteps.length()) {
+                    val s = rawSteps.getJSONObject(i)
+                    val maneuver = s.optJSONObject("maneuver")
+                    val type = maneuver?.optString("type").orEmpty()
+                    val modifier = maneuver?.optString("modifier").orEmpty()
+                    val street = s.optString("name")
+                    add(
+                        RouteStep(
+                            instruction = translateOsrmManeuver(type, modifier, street),
+                            street = street,
+                            distanceMeters = s.optDouble("distance", 0.0)
+                        )
+                    )
+                }
+            }
+        }
+    }
+    val fc = JSONObject().apply {
+        put("type", "FeatureCollection")
+        put(
+            "features",
+            JSONArray().put(
+                JSONObject().apply {
+                    put("type", "Feature")
+                    put("properties", JSONObject())
+                    put("geometry", geometry)
+                }
+            )
+        )
+    }
+    RoadRouteResult(
+        geometryGeoJson = fc.toString(),
+        distanceMeters = route.optDouble("distance", 0.0),
+        durationSeconds = route.optDouble("duration", 0.0),
+        boundsPoints = boundsPoints,
+        steps = steps
+    )
+}
 
 private data class ParkingCategoryStyle(
     val key: String,
@@ -192,6 +348,17 @@ fun ParkingScreen(api: ApiClient, revision: Int) {
     var detailData by remember { mutableStateOf<JSONObject?>(null) }
     var detailLoading by remember { mutableStateOf(false) }
 
+    var showRoutePlanner by remember { mutableStateOf(false) }
+    var routeOrigin by remember { mutableStateOf<RoutePoint?>(null) }
+    var routeDest by remember { mutableStateOf<RoutePoint?>(null) }
+    var routeProfile by remember { mutableStateOf("driving") } // "driving" | "foot"
+    var roadRoute by remember { mutableStateOf<RoadRouteResult?>(null) }
+    var routeLoading by remember { mutableStateOf(false) }
+    var routeError by remember { mutableStateOf<String?>(null) }
+    var pickingMapTarget by remember { mutableStateOf<String?>(null) } // "origin" | "destination"
+    var pickerDialogTarget by remember { mutableStateOf<String?>(null) } // "origin" | "destination"
+    var busStopsCache by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { granted ->
@@ -231,6 +398,55 @@ fun ParkingScreen(api: ApiClient, revision: Int) {
         if (viewMode == "map" && footprintsGeoJson == null) {
             footprintsGeoJson = runCatching { api.raw("/parking/footprints") }.getOrNull()
         }
+    }
+
+    LaunchedEffect(pickerDialogTarget) {
+        if (pickerDialogTarget != null && busStopsCache.isEmpty()) {
+            busStopsCache = runCatching { api.list("/bus/stops") }.getOrDefault(emptyList())
+        }
+    }
+
+    LaunchedEffect(routeOrigin, routeDest, routeProfile) {
+        val from = routeOrigin
+        val to = routeDest
+        if (from != null && to != null) {
+            routeLoading = true
+            routeError = null
+            runCatching { fetchOsrmRoadRoute(from, to, routeProfile) }
+                .onSuccess { roadRoute = it }
+                .onFailure { e ->
+                    roadRoute = null
+                    routeError = e.message ?: "Không tính được lộ trình"
+                }
+            routeLoading = false
+        } else {
+            roadRoute = null
+            routeError = null
+        }
+    }
+
+    fun startRouteToParking(item: JSONObject) {
+        val lat = item.optDouble("latitude", Double.NaN)
+        val lon = item.optDouble("longitude", Double.NaN)
+        if (lat.isNaN() || lon.isNaN()) return
+        if (routeOrigin == null) {
+            routeOrigin = RoutePoint(
+                label = if (isGpsLocked) "Vị trí của tôi" else "Trung tâm Hà Nội",
+                lat = userCoords.first,
+                lon = userCoords.second,
+                subtitle = "Điểm xuất phát"
+            )
+        }
+        routeDest = RoutePoint(
+            label = item.optString("name", "Điểm đỗ xe"),
+            lat = lat,
+            lon = lon,
+            subtitle = item.optString("address")
+        )
+        showRoutePlanner = true
+        selectedParking = null
+        detailData = null
+        viewMode = "map"
     }
 
     val filteredItems = remember(items, selectedCategory, selectedType, selectedDistrict, searchQuery, userCoords) {
@@ -310,7 +526,7 @@ fun ParkingScreen(api: ApiClient, revision: Int) {
                                 color = OpenCityColors.TextMain
                             )
                             Text(
-                                text = if (isGpsLocked) "Sắp xếp từ vị trí GPS của bạn" else "Mặc định trung tâm Hà Nội",
+                                text = if (isGpsLocked) "Sắp xếp từ vị trí của tôi" else "Mặc định trung tâm Hà Nội",
                                 fontSize = 11.5.sp,
                                 color = if (isGpsLocked) OpenCityColors.BrandMintDark else OpenCityColors.TextSecondary
                             )
@@ -339,20 +555,48 @@ fun ParkingScreen(api: ApiClient, revision: Int) {
                     }
                 }
 
+                val activeTab = if (viewMode == "map" && showRoutePlanner) "route" else viewMode
                 Surface(
                     color = Color(0xFFF1F5F9),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(modifier = Modifier.padding(4.dp)) {
-                        listOf("list" to "Danh sách gần bạn", "map" to "Bản đồ 3D").forEach { (key, label) ->
-                            val selected = viewMode == key
+                        listOf(
+                            Triple("list", "Danh sách", Icons.Default.FormatListBulleted),
+                            Triple("map", "Bản đồ 3D", Icons.Default.Map),
+                            Triple("route", "Lộ trình", Icons.Default.Directions)
+                        ).forEach { (key, label, icon) ->
+                            val selected = activeTab == key
                             Surface(
                                 color = if (selected) OpenCityColors.BrandAzure else Color.Transparent,
                                 shape = RoundedCornerShape(9.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clickable { viewMode = key }
+                                    .clickable {
+                                        when (key) {
+                                            "list" -> {
+                                                viewMode = "list"
+                                                showRoutePlanner = false
+                                            }
+                                            "map" -> {
+                                                viewMode = "map"
+                                                showRoutePlanner = false
+                                            }
+                                            "route" -> {
+                                                viewMode = "map"
+                                                showRoutePlanner = true
+                                                if (routeOrigin == null) {
+                                                    routeOrigin = RoutePoint(
+                                                        label = if (isGpsLocked) "Vị trí của tôi" else "Trung tâm Hà Nội",
+                                                        lat = userCoords.first,
+                                                        lon = userCoords.second,
+                                                        subtitle = "Điểm xuất phát"
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(vertical = 8.dp),
@@ -360,16 +604,18 @@ fun ParkingScreen(api: ApiClient, revision: Int) {
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
-                                        imageVector = if (key == "list") Icons.Default.FormatListBulleted else Icons.Default.Map,
+                                        imageVector = icon,
                                         contentDescription = null,
                                         tint = if (selected) Color.White else OpenCityColors.TextSecondary,
                                         modifier = Modifier.size(15.dp)
                                     )
-                                    Spacer(Modifier.width(6.dp))
+                                    Spacer(Modifier.width(5.dp))
                                     Text(
                                         text = label,
-                                        fontSize = 13.sp,
+                                        fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         color = if (selected) Color.White else OpenCityColors.TextSecondary
                                     )
                                 }
@@ -380,8 +626,34 @@ fun ParkingScreen(api: ApiClient, revision: Int) {
             }
         }
 
+        if (showRoutePlanner) {
+            RoutePlannerCard(
+                origin = routeOrigin,
+                destination = routeDest,
+                profile = routeProfile,
+                loading = routeLoading,
+                error = routeError,
+                onPickOrigin = { pickerDialogTarget = "origin" },
+                onPickDestination = { pickerDialogTarget = "destination" },
+                onSwap = {
+                    val tmp = routeOrigin
+                    routeOrigin = routeDest
+                    routeDest = tmp
+                },
+                onProfileChange = { routeProfile = it },
+                onClear = {
+                    routeDest = null
+                    roadRoute = null
+                    routeError = null
+                    pickingMapTarget = null
+                    showRoutePlanner = false
+                }
+            )
+        }
+
         // Category + Search + Type/District Filters
-        Column(
+        if (!(viewMode == "map" && showRoutePlanner)) {
+            Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(OpenCityColors.CardBg)
@@ -493,6 +765,7 @@ fun ParkingScreen(api: ApiClient, revision: Int) {
                 }
             }
         }
+        }
 
         HorizontalDivider(color = OpenCityColors.BorderColor)
 
@@ -528,9 +801,47 @@ fun ParkingScreen(api: ApiClient, revision: Int) {
                 items = filteredItems.take(250).map { it.first },
                 footprintsGeoJson = footprintsGeoJson,
                 userCoords = userCoords,
+                routeOrigin = routeOrigin,
+                routeDest = routeDest,
+                roadRoute = roadRoute,
+                pickingMapTarget = pickingMapTarget,
+                onMapPick = { latLng ->
+                    val target = pickingMapTarget ?: return@ParkingMapView
+                    val picked = RoutePoint(
+                        label = if (target == "origin") "Điểm đầu đã chọn trên bản đồ" else "Điểm đến đã chọn trên bản đồ",
+                        lat = latLng.latitude,
+                        lon = latLng.longitude,
+                        subtitle = "${String.format("%.4f", latLng.latitude)}, ${String.format("%.4f", latLng.longitude)}"
+                    )
+                    if (target == "origin") routeOrigin = picked else routeDest = picked
+                    pickingMapTarget = null
+                },
+                onRouteTo = { startRouteToParking(it) },
                 onSelect = { openDetail(it) }
             )
         }
+    }
+
+    if (pickerDialogTarget != null) {
+        val target = pickerDialogTarget!!
+        RoutePointPickerDialog(
+            target = target,
+            parkingItems = items,
+            busStops = busStopsCache,
+            userCoords = userCoords,
+            isGpsLocked = isGpsLocked,
+            onSelectPoint = { pt ->
+                if (target == "origin") routeOrigin = pt else routeDest = pt
+                pickerDialogTarget = null
+            },
+            onPickOnMap = {
+                pickerDialogTarget = null
+                viewMode = "map"
+                showRoutePlanner = true
+                pickingMapTarget = target
+            },
+            onDismiss = { pickerDialogTarget = null }
+        )
     }
 
     if (selectedParking != null) {
@@ -544,6 +855,7 @@ fun ParkingScreen(api: ApiClient, revision: Int) {
                 current.optDouble("latitude", 21.0285),
                 current.optDouble("longitude", 105.8542)
             ),
+            onInAppRoute = { startRouteToParking(current) },
             onDirections = {
                 openGoogleMapsDirections(
                     context = context,
@@ -675,12 +987,21 @@ private fun ParkingMapView(
     items: List<JSONObject>,
     footprintsGeoJson: String?,
     userCoords: Pair<Double, Double>,
+    routeOrigin: RoutePoint?,
+    routeDest: RoutePoint?,
+    roadRoute: RoadRouteResult?,
+    pickingMapTarget: String?,
+    onMapPick: (LatLng) -> Unit,
+    onRouteTo: (JSONObject) -> Unit,
     onSelect: (JSONObject) -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var mapLibreMap by remember { mutableStateOf<MapLibreMap?>(null) }
     var focusedItem by remember { mutableStateOf<JSONObject?>(null) }
+    var showSteps by remember { mutableStateOf(false) }
+    val latestPickingTarget by rememberUpdatedState(pickingMapTarget)
+    val latestOnMapPick by rememberUpdatedState(onMapPick)
 
     val mapView = remember {
         MapLibre.getInstance(context)
@@ -756,6 +1077,29 @@ private fun ParkingMapView(
                         }
                     )
 
+                    val emptyFc = "{\"type\":\"FeatureCollection\",\"features\":[]}"
+                    style.addSource(GeoJsonSource("parking-route-source", roadRoute?.geometryGeoJson ?: emptyFc))
+                    style.addLayer(
+                        LineLayer("parking-route-casing", "parking-route-source").apply {
+                            setProperties(
+                                PropertyFactory.lineColor(android.graphics.Color.WHITE),
+                                PropertyFactory.lineWidth(8f),
+                                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+                            )
+                        }
+                    )
+                    style.addLayer(
+                        LineLayer("parking-route-line", "parking-route-source").apply {
+                            setProperties(
+                                PropertyFactory.lineColor(android.graphics.Color.parseColor("#2563EB")),
+                                PropertyFactory.lineWidth(5f),
+                                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+                            )
+                        }
+                    )
+
                     if (style.getSource("openmaptiles") != null && style.getLayer("3d-buildings") == null) {
                         val firstLabelId = style.layers.firstOrNull { it is SymbolLayer }?.id
                         val heightExpr = Expression.coalesce(Expression.get("render_height"), Expression.literal(14))
@@ -809,7 +1153,21 @@ private fun ParkingMapView(
         }
     }
 
-    LaunchedEffect(items, userCoords, mapLibreMap) {
+    LaunchedEffect(roadRoute, mapLibreMap) {
+        val map = mapLibreMap ?: return@LaunchedEffect
+        val emptyFc = "{\"type\":\"FeatureCollection\",\"features\":[]}"
+        map.getStyle { style ->
+            style.getSourceAs<GeoJsonSource>("parking-route-source")
+                ?.setGeoJson(roadRoute?.geometryGeoJson ?: emptyFc)
+        }
+        val pts = roadRoute?.boundsPoints.orEmpty()
+        if (pts.size >= 2) {
+            val bounds = LatLngBounds.Builder().apply { pts.forEach { include(it) } }.build()
+            runCatching { map.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 120), 650) }
+        }
+    }
+
+    LaunchedEffect(items, userCoords, routeOrigin, routeDest, mapLibreMap) {
         val map = mapLibreMap ?: return@LaunchedEffect
         map.clear()
         val iconFactory = IconFactory.getInstance(context)
@@ -817,9 +1175,30 @@ private fun ParkingMapView(
         map.addMarker(
             MarkerOptions()
                 .position(LatLng(userCoords.first, userCoords.second))
-                .title("Vị trí của bạn")
+                .title("Vị trí của tôi")
                 .icon(userIcon)
         )
+
+        routeOrigin?.let { orig ->
+            val isSameAsUser = abs(orig.lat - userCoords.first) <= 0.0002 &&
+                abs(orig.lon - userCoords.second) <= 0.0002
+            if (!isSameAsUser) {
+                map.addMarker(
+                    MarkerOptions()
+                        .position(LatLng(orig.lat, orig.lon))
+                        .title("Điểm đầu: ${orig.label}")
+                        .icon(iconFactory.fromBitmap(createRouteEndpointBitmap(context, "A", "#16A34A")))
+                )
+            }
+        }
+        routeDest?.let { dest ->
+            map.addMarker(
+                MarkerOptions()
+                    .position(LatLng(dest.lat, dest.lon))
+                    .title("Điểm cuối: ${dest.label}")
+                    .icon(iconFactory.fromBitmap(createRouteEndpointBitmap(context, "B", "#DC2626")))
+            )
+        }
 
         val itemByMarkerPos = mutableListOf<Pair<LatLng, JSONObject>>()
         items.forEach { item ->
@@ -856,6 +1235,10 @@ private fun ParkingMapView(
         }
 
         map.addOnMapClickListener { latLng ->
+            if (latestPickingTarget != null) {
+                latestOnMapPick(latLng)
+                return@addOnMapClickListener true
+            }
             val point = map.projection.toScreenLocation(latLng)
             val features = map.queryRenderedFeatures(point, "parking-footprints-fill")
             if (features.isNotEmpty()) {
@@ -953,6 +1336,124 @@ private fun ParkingMapView(
             }
         }
 
+        if (pickingMapTarget != null) {
+            Surface(
+                color = OpenCityColors.BrandAzure,
+                shape = RoundedCornerShape(20.dp),
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.TouchApp, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = if (pickingMapTarget == "origin") "Chạm lên bản đồ để chọn ĐIỂM ĐẦU" else "Chạm lên bản đồ để chọn ĐIỂM ĐẾN",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            }
+        }
+
+        roadRoute?.takeIf { focusedItem == null }?.let { route ->
+            val kmText = formatParkingDistance(route.distanceMeters / 1000.0)
+            val minText = max(1, (route.durationSeconds / 60.0).roundToInt())
+            Surface(
+                color = OpenCityColors.CardBg,
+                shape = RoundedCornerShape(18.dp),
+                shadowElevation = 8.dp,
+                border = BorderStroke(1.dp, OpenCityColors.BorderColor),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(14.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "$kmText • ~$minText phút",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = OpenCityColors.BrandAzure
+                            )
+                            Text(
+                                text = "${routeOrigin?.label ?: "Điểm đầu"} → ${routeDest?.label ?: "Điểm đến"}",
+                                fontSize = 12.sp,
+                                color = OpenCityColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilledTonalButton(
+                                onClick = { showSteps = !showSteps },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(if (showSteps) "Ẩn chặng" else "Chi tiết (${route.steps.size})", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                            if (routeDest != null) {
+                                IconButton(
+                                    onClick = {
+                                        openGoogleMapsDirections(context, routeDest.lat, routeDest.lon, routeDest.label)
+                                    },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(Icons.Default.OpenInNew, contentDescription = "Mở Google Maps", tint = OpenCityColors.BrandAzure, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+
+                    if (showSteps && route.steps.isNotEmpty()) {
+                        HorizontalDivider(color = OpenCityColors.BorderColor)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 180.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            route.steps.forEachIndexed { idx, step ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${idx + 1}. ${step.instruction}",
+                                        fontSize = 12.sp,
+                                        color = OpenCityColors.TextMain,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (step.distanceMeters >= 5) {
+                                        Text(
+                                            text = formatParkingDistance(step.distanceMeters / 1000.0),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = OpenCityColors.TextSecondary,
+                                            modifier = Modifier.padding(start = 8.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         focusedItem?.let { item ->
             val distKm = parkingDistanceKm(
                 userCoords.first,
@@ -975,18 +1476,29 @@ private fun ParkingMapView(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { focusedItem = null },
-                            modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             Text("Đóng")
                         }
-                        Button(
+                        OutlinedButton(
                             onClick = { onSelect(item) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Chi tiết")
+                        }
+                        Button(
+                            onClick = {
+                                focusedItem = null
+                                onRouteTo(item)
+                            },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = OpenCityColors.BrandAzure)
                         ) {
-                            Text("Xem chi tiết")
+                            Icon(Icons.Default.Directions, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Lộ trình", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1000,6 +1512,7 @@ private fun ParkingDetailDialog(
     item: JSONObject,
     loading: Boolean,
     distKm: Double,
+    onInAppRoute: () -> Unit,
     onDirections: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1076,28 +1589,321 @@ private fun ParkingDetailDialog(
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
-                        onClick = onDismiss,
+                        onClick = onDirections,
                         modifier = Modifier.weight(1f).height(46.dp),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Đóng")
+                        Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Google Maps", fontSize = 12.5.sp)
                     }
                     Button(
-                        onClick = onDirections,
-                        modifier = Modifier.weight(1f).height(46.dp),
+                        onClick = onInAppRoute,
+                        modifier = Modifier.weight(1.2f).height(46.dp),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = OpenCityColors.BrandAzure)
                     ) {
                         Icon(Icons.Default.Directions, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Dẫn đường", fontWeight = FontWeight.Bold)
+                        Text("Tìm lộ trình", fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun RoutePlannerCard(
+    origin: RoutePoint?,
+    destination: RoutePoint?,
+    profile: String,
+    loading: Boolean,
+    error: String?,
+    onPickOrigin: () -> Unit,
+    onPickDestination: () -> Unit,
+    onSwap: () -> Unit,
+    onProfileChange: (String) -> Unit,
+    onClear: () -> Unit
+) {
+    Surface(
+        color = OpenCityColors.CardBg,
+        modifier = Modifier.fillMaxWidth(),
+        shadowElevation = 2.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        color = Color(0xFFF8FAFC),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, OpenCityColors.BorderColor),
+                        modifier = Modifier.fillMaxWidth().clickable(onClick = onPickOrigin)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(color = Color(0xFF16A34A), shape = CircleShape, modifier = Modifier.size(18.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("A", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                }
+                            }
+                            Text(
+                                text = origin?.label ?: "Chọn điểm đầu",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = OpenCityColors.TextMain,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        color = Color(0xFFF8FAFC),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, OpenCityColors.BorderColor),
+                        modifier = Modifier.fillMaxWidth().clickable(onClick = onPickDestination)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(color = Color(0xFFDC2626), shape = CircleShape, modifier = Modifier.size(18.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("B", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                }
+                            }
+                            Text(
+                                text = destination?.label ?: "Chọn bãi đỗ / điểm đến...",
+                                fontSize = 12.5.sp,
+                                fontWeight = if (destination != null) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (destination != null) OpenCityColors.TextMain else OpenCityColors.TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    IconButton(onClick = onSwap, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.SwapVert, contentDescription = "Đảo điểm", tint = OpenCityColors.BrandAzure)
+                    }
+                    IconButton(onClick = onClear, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Đóng lộ trình", tint = OpenCityColors.TextMuted)
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(
+                    Triple("driving", "Ô tô / Xe máy", Icons.Default.DirectionsCar),
+                    Triple("foot", "Đi bộ", Icons.Default.DirectionsWalk)
+                ).forEach { (key, label, icon) ->
+                    val selected = profile == key
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onProfileChange(key) },
+                        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                        label = { Text(label, fontSize = 11.5.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) }
+                    )
+                }
+                if (loading) {
+                    Spacer(Modifier.weight(1f))
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = OpenCityColors.BrandAzure)
+                }
+            }
+
+            error?.let {
+                Text(it, fontSize = 11.5.sp, color = Color(0xFFDC2626))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoutePointPickerDialog(
+    target: String,
+    parkingItems: List<JSONObject>,
+    busStops: List<JSONObject>,
+    userCoords: Pair<Double, Double>,
+    isGpsLocked: Boolean,
+    onSelectPoint: (RoutePoint) -> Unit,
+    onPickOnMap: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val candidates = remember(query, parkingItems, busStops) {
+        val q = query.trim().lowercase()
+        val pMatches = parkingItems.asSequence()
+            .filter {
+                q.isEmpty() ||
+                    it.optString("name").lowercase().contains(q) ||
+                    it.optString("address").lowercase().contains(q) ||
+                    it.optString("district").lowercase().contains(q)
+            }
+            .take(30)
+            .map {
+                RoutePoint(
+                    label = it.optString("name", "Điểm đỗ xe"),
+                    lat = it.optDouble("latitude", 21.0285),
+                    lon = it.optDouble("longitude", 105.8542),
+                    subtitle = "Bãi đỗ xe • ${it.optString("district")}"
+                )
+            }
+            .toList()
+        val bMatches = if (q.isNotEmpty()) {
+            busStops.asSequence()
+                .filter {
+                    it.optString("name").lowercase().contains(q) ||
+                        it.optString("address").lowercase().contains(q)
+                }
+                .take(15)
+                .map {
+                    RoutePoint(
+                        label = it.optString("name", "Điểm dừng"),
+                        lat = it.optDouble("latitude", 21.0285),
+                        lon = it.optDouble("longitude", 105.8542),
+                        subtitle = "Điểm dừng buýt"
+                    )
+                }
+                .toList()
+        } else emptyList()
+        pMatches + bMatches
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            color = OpenCityColors.CardBg,
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (target == "origin") "Chọn điểm đầu (A)" else "Chọn điểm đến (B)",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = OpenCityColors.TextMain
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Đóng")
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(
+                        onClick = {
+                            onSelectPoint(
+                                RoutePoint(
+                                    label = if (isGpsLocked) "Vị trí của tôi" else "Trung tâm Hà Nội",
+                                    lat = userCoords.first,
+                                    lon = userCoords.second,
+                                    subtitle = "Vị trí hiện tại"
+                                )
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Vị trí của tôi", fontSize = 12.sp)
+                    }
+                    FilledTonalButton(
+                        onClick = onPickOnMap,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Default.TouchApp, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Chạm bản đồ", fontSize = 12.sp)
+                    }
+                }
+
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Tìm bãi đỗ xe, phố, quận, điểm buýt...", fontSize = 12.5.sp) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(candidates) { pt ->
+                        Surface(
+                            color = Color(0xFFF8FAFC),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, OpenCityColors.BorderColor),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelectPoint(pt) }
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                Text(pt.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = OpenCityColors.TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (pt.subtitle.isNotBlank()) {
+                                    Text(pt.subtitle, fontSize = 11.sp, color = OpenCityColors.TextSecondary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun createRouteEndpointBitmap(context: Context, letter: String, hexColor: String): Bitmap {
+    val density = context.resources.displayMetrics.density
+    val size = (36 * density).toInt()
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val radius = size / 2f
+
+    canvas.drawCircle(radius, radius, radius - 2f * density, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.parseColor(hexColor)
+    })
+    canvas.drawCircle(radius, radius, radius - 2f * density, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f * density
+        color = android.graphics.Color.WHITE
+    })
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textSize = 15f * density
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.CENTER
+    }
+    val yPos = radius - (textPaint.descent() + textPaint.ascent()) / 2f
+    canvas.drawText(letter, radius, yPos, textPaint)
+    return bitmap
 }
 
 private fun createParkingPinBitmap(context: Context, hexColor: String): Bitmap {
