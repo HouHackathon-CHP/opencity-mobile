@@ -358,6 +358,22 @@ fun ParkingScreen(api: ApiClient, revision: Int) {
     var pickingMapTarget by remember { mutableStateOf<String?>(null) } // "origin" | "destination"
     var pickerDialogTarget by remember { mutableStateOf<String?>(null) } // "origin" | "destination"
     var busStopsCache by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var lastRerouteAt by remember { mutableLongStateOf(0L) }
+
+    LiveLocationTracker(enabled = viewMode == "map") { newLat, newLon ->
+        userCoords = newLat to newLon
+        isGpsLocked = true
+        val origin = routeOrigin
+        val activeRoute = roadRoute
+        if (origin != null && origin.label == "Vị trí của tôi" && activeRoute != null && !routeLoading) {
+            val offRouteMeters = distanceToRouteMeters(newLat, newLon, activeRoute.boundsPoints)
+            val now = System.currentTimeMillis()
+            if (offRouteMeters > 45.0 && now - lastRerouteAt > 6000L) {
+                lastRerouteAt = now
+                routeOrigin = origin.copy(lat = newLat, lon = newLon)
+            }
+        }
+    }
 
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -998,6 +1014,7 @@ private fun ParkingMapView(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var mapLibreMap by remember { mutableStateOf<MapLibreMap?>(null) }
+    var userMarkerRef by remember { mutableStateOf<org.maplibre.android.annotations.Marker?>(null) }
     var focusedItem by remember { mutableStateOf<JSONObject?>(null) }
     var showSteps by remember { mutableStateOf(false) }
     val latestPickingTarget by rememberUpdatedState(pickingMapTarget)
@@ -1167,12 +1184,16 @@ private fun ParkingMapView(
         }
     }
 
-    LaunchedEffect(items, userCoords, routeOrigin, routeDest, mapLibreMap) {
+    LaunchedEffect(userCoords, mapLibreMap) {
+        userMarkerRef?.position = LatLng(userCoords.first, userCoords.second)
+    }
+
+    LaunchedEffect(items, routeOrigin, routeDest, mapLibreMap) {
         val map = mapLibreMap ?: return@LaunchedEffect
         map.clear()
         val iconFactory = IconFactory.getInstance(context)
         val userIcon = iconFactory.fromBitmap(createParkingUserMarker(context))
-        map.addMarker(
+        userMarkerRef = map.addMarker(
             MarkerOptions()
                 .position(LatLng(userCoords.first, userCoords.second))
                 .title("Vị trí của tôi")

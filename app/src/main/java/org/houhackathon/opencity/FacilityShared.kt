@@ -22,9 +22,13 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
+import android.os.Bundle
 import android.os.CancellationSignal
+import android.os.Looper
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -63,6 +67,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.maplibre.android.MapLibre
 import org.maplibre.android.annotations.IconFactory
+import org.maplibre.android.annotations.Marker
 import org.maplibre.android.annotations.MarkerOptions
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -148,6 +153,70 @@ internal suspend fun resolveFacilityLocation(context: Context): Pair<Double, Dou
             }.onFailure { if (cont.isActive) cont.resume(null) }
         }
     } else null
+}
+
+internal fun distanceToRouteMeters(lat: Double, lon: Double, polyline: List<LatLng>): Double {
+    if (polyline.isEmpty()) return Double.MAX_VALUE
+    if (polyline.size == 1) return facilityDistanceKm(lat, lon, polyline[0].latitude, polyline[0].longitude) * 1000.0
+    val metersPerLat = 111320.0
+    val metersPerLon = 111320.0 * cos(Math.toRadians(lat))
+    var minDist = Double.MAX_VALUE
+    for (i in 0 until polyline.size - 1) {
+        val a = polyline[i]
+        val b = polyline[i + 1]
+        val ax = (a.longitude - lon) * metersPerLon
+        val ay = (a.latitude - lat) * metersPerLat
+        val bx = (b.longitude - lon) * metersPerLon
+        val by = (b.latitude - lat) * metersPerLat
+        val dx = bx - ax
+        val dy = by - ay
+        val lenSq = dx * dx + dy * dy
+        val t = if (lenSq > 0.0) (-(ax * dx + ay * dy) / lenSq).coerceIn(0.0, 1.0) else 0.0
+        val px = ax + t * dx
+        val py = ay + t * dy
+        val d = hypot(px, py)
+        if (d < minDist) minDist = d
+    }
+    return minDist
+}
+
+@Composable
+internal fun LiveLocationTracker(
+    enabled: Boolean,
+    onLocationUpdate: (Double, Double) -> Unit
+) {
+    val context = LocalContext.current
+    val latestOnUpdate by rememberUpdatedState(onLocationUpdate)
+
+    DisposableEffect(enabled) {
+        if (!enabled) return@DisposableEffect onDispose {}
+        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!fine && !coarse) return@DisposableEffect onDispose {}
+
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return@DisposableEffect onDispose {}
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                latestOnUpdate(location.latitude, location.longitude)
+            }
+            @Deprecated("Deprecated in Java")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+            override fun onProviderEnabled(provider: String) {}
+            override fun onProviderDisabled(provider: String) {}
+        }
+
+        listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).forEach { provider ->
+            if (runCatching { lm.isProviderEnabled(provider) }.getOrDefault(false)) {
+                runCatching {
+                    lm.requestLocationUpdates(provider, 2500L, 5f, listener, Looper.getMainLooper())
+                }
+            }
+        }
+
+        onDispose {
+            runCatching { lm.removeUpdates(listener) }
+        }
+    }
 }
 
 internal data class FacilityRoutePoint(
@@ -416,6 +485,7 @@ internal fun FacilityMapView(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var mapLibreMap by remember { mutableStateOf<MapLibreMap?>(null) }
+    var userMarkerRef by remember { mutableStateOf<Marker?>(null) }
     var focusedItem by remember { mutableStateOf<JSONObject?>(null) }
     var showSteps by remember { mutableStateOf(false) }
     val latestPickingTarget by rememberUpdatedState(pickingMapTarget)
@@ -518,11 +588,15 @@ internal fun FacilityMapView(
         }
     }
 
-    LaunchedEffect(items, userCoords, routeOrigin, routeDest, mapLibreMap) {
+    LaunchedEffect(userCoords, mapLibreMap) {
+        userMarkerRef?.position = LatLng(userCoords.first, userCoords.second)
+    }
+
+    LaunchedEffect(items, routeOrigin, routeDest, mapLibreMap) {
         val map = mapLibreMap ?: return@LaunchedEffect
         map.clear()
         val iconFactory = IconFactory.getInstance(context)
-        map.addMarker(
+        userMarkerRef = map.addMarker(
             MarkerOptions()
                 .position(LatLng(userCoords.first, userCoords.second))
                 .title("Vị trí của tôi")

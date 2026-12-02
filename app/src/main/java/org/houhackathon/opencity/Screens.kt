@@ -1150,7 +1150,16 @@ fun HomeScreen(
                 badgeColor = Color(0xFFE11D48),
                 onClick = { onNavigate("healthcare") }
             )
-            Spacer(Modifier.weight(1f))
+            ShortcutTile(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Default.School,
+                iconColor = Color(0xFF4F46E5),
+                iconBg = Color(0xFFEEF2FF),
+                label = "Trường học",
+                badgeText = "1678",
+                badgeColor = Color(0xFF4F46E5),
+                onClick = { onNavigate("education") }
+            )
             Spacer(Modifier.weight(1f))
         }
 
@@ -5318,7 +5327,7 @@ fun CatalogScreen(
 
                 "reports", "news", "map", "surveys", "appointments",
 
-                "administrative-feedback", "air-quality", "parking", "healthcare", "find-bus", "bus-routes", "hotlines",
+                "administrative-feedback", "air-quality", "parking", "healthcare", "education", "find-bus", "bus-routes", "hotlines",
 
                 "communications", "community-groups", "social-feedback", "digital-wards",
 

@@ -82,6 +82,22 @@ fun HealthcareScreen(
     var routeError by remember { mutableStateOf<String?>(null) }
     var pickingMapTarget by remember { mutableStateOf<String?>(null) }
     var pickerDialogTarget by remember { mutableStateOf<String?>(null) }
+    var lastRerouteAt by remember { mutableLongStateOf(0L) }
+
+    LiveLocationTracker(enabled = viewMode == "map") { newLat, newLon ->
+        userCoords = newLat to newLon
+        isLocationLocked = true
+        val origin = routeOrigin
+        val activeRoute = roadRoute
+        if (origin != null && origin.label == "Vị trí của tôi" && activeRoute != null && !routeLoading) {
+            val offRouteMeters = distanceToRouteMeters(newLat, newLon, activeRoute.boundsPoints)
+            val now = System.currentTimeMillis()
+            if (offRouteMeters > 45.0 && now - lastRerouteAt > 6000L) {
+                lastRerouteAt = now
+                routeOrigin = origin.copy(lat = newLat, lon = newLon)
+            }
+        }
+    }
 
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
