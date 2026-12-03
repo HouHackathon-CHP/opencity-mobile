@@ -2417,6 +2417,16 @@ private fun generateCircleCoords(
     return points
 }
 
+private fun aqiHexColor(aqi: Int?): String = when {
+    aqi == null -> "#64748b"
+    aqi <= 50 -> "#10b981"
+    aqi <= 100 -> "#eab308"
+    aqi <= 150 -> "#f97316"
+    aqi <= 200 -> "#ef4444"
+    aqi <= 300 -> "#8b5cf6"
+    else -> "#7f1d1d"
+}
+
 private fun buildAqiZonesGeoJson(
     aqiPoints: List<GisMapPoint>,
     selectedId: String? = null
@@ -2428,12 +2438,7 @@ private fun buildAqiZonesGeoJson(
     aqiPoints.forEach { pt ->
         val aqi = pt.aqiValue ?: return@forEach
         val isSelected = selectedId == pt.id
-        val color = when {
-            aqi <= 50 -> "#22c55e"
-            aqi <= 100 -> "#eab308"
-            aqi <= 150 -> "#f97316"
-            else -> "#ef4444"
-        }
+        val color = aqiHexColor(aqi)
 
         val feature = JSONObject()
         feature.put("type", "Feature")
@@ -2449,7 +2454,7 @@ private fun buildAqiZonesGeoJson(
         val geometry = JSONObject()
         geometry.put("type", "Polygon")
         val ring = JSONArray()
-        val circleRing = generateCircleCoords(pt.lon, pt.lat, radiusKm = if (isSelected) 2.2 else 1.8)
+        val circleRing = generateCircleCoords(pt.lon, pt.lat, radiusKm = 1.8)
         circleRing.forEach { (lng, ltt) ->
             val p = JSONArray()
             p.put(lng)
@@ -3003,13 +3008,7 @@ private fun createAqiMarkerBitmap(context: Context, aqi: Int?): Bitmap {
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
 
-    val color = when {
-        aqi == null -> android.graphics.Color.parseColor("#64748b")
-        aqi <= 50 -> android.graphics.Color.parseColor("#16a34a")
-        aqi <= 100 -> android.graphics.Color.parseColor("#d97706")
-        aqi <= 150 -> android.graphics.Color.parseColor("#ea580c")
-        else -> android.graphics.Color.parseColor("#dc2626")
-    }
+    val color = android.graphics.Color.parseColor(aqiHexColor(aqi))
 
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL

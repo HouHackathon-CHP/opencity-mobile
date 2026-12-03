@@ -20,6 +20,8 @@ import android.os.Bundle
 
 import androidx.activity.ComponentActivity
 
+import androidx.activity.compose.BackHandler
+
 import androidx.activity.compose.setContent
 
 import androidx.activity.result.contract.ActivityResultContracts
@@ -190,11 +192,51 @@ private fun OpenCityApp(
 
     var unreadNotifications by remember { mutableIntStateOf(0) }
 
-    var guestMode by remember { mutableStateOf(false) }
+    var guestMode by remember { mutableStateOf(true) }
 
     val signedIn = auth.signedIn
 
     val rootPages = setOf("home", "reports", "news", "map", "account")
+
+    val backStack = remember { mutableStateListOf<String>() }
+
+    fun navigateTo(target: String) {
+
+        if (target == page) return
+
+        if (target in rootPages) {
+
+            backStack.clear()
+
+        } else {
+
+            backStack.add(page)
+
+        }
+
+        page = target
+
+    }
+
+    fun navigateBack() {
+
+        if (backStack.isNotEmpty()) {
+
+            page = backStack.removeAt(backStack.lastIndex)
+
+        } else if (page !in rootPages) {
+
+            page = "home"
+
+        }
+
+    }
+
+    BackHandler(enabled = page !in rootPages || backStack.isNotEmpty()) {
+
+        navigateBack()
+
+    }
 
 
 
@@ -354,59 +396,17 @@ private fun OpenCityApp(
 
                                     onClick = {
 
-                                        page = when (page) {
+                                        if (page == "detail" && detailReturnPage.isNotBlank() && detailReturnPage != "reports") {
 
-                                            "detail" -> if (detailReturnPage.isNotBlank() && detailReturnPage != "reports") {
+                                            val ret = detailReturnPage
 
-                                                val ret = detailReturnPage
+                                            detailReturnPage = "reports"
 
-                                                detailReturnPage = "reports"
+                                            page = ret
 
-                                                ret
+                                        } else {
 
-                                            } else when (detailKind) {
-
-                                                "report" -> "reports"
-
-                                                "bulletin" -> "news"
-
-                                                "communication" -> "communications"
-
-                                                else -> "surveys"
-
-                                            }
-
-                                            "new-report" -> "reports"
-
-                                            "catalog" -> "home"
-
-                                            "surveys" -> "home"
-
-                                            "appointments" -> "home"
-
-                                            "administrative-feedback" -> "home"
-
-                                            "air-quality" -> "home"
-
-                                            "find-bus" -> "home"
-
-                                            "bus-routes" -> "home"
-
-                                            "hotlines" -> "home"
-
-                                            "communications" -> "home"
-
-                                            "community-groups" -> "home"
-
-                                            "social-feedback" -> "home"
-
-                                            "digital-wards" -> "home"
-
-                                            "dispatcher-hub" -> "account"
-
-                                            "notifications" -> notificationReturnPage
-
-                                            else -> "home"
+                                            navigateBack()
 
                                         }
 
@@ -470,7 +470,7 @@ private fun OpenCityApp(
 
                                 selected = isSelected,
 
-                                onClick = { page = key },
+                                onClick = { navigateTo(key) },
 
                                 icon = {
 
@@ -598,7 +598,7 @@ private fun OpenCityApp(
 
                     "home", "news", "hotlines", "catalog", "account", "bus-network", "air-quality",
 
-                    "digital-wards", "communications", "community-groups", "surveys", "business-feedback", "dashboard"
+                    "digital-wards", "communications", "community-groups", "surveys", "business-feedback"
 
                 ) || (page == "detail" && detailKind in setOf("bulletin", "communication", "survey"))
 
@@ -628,7 +628,7 @@ private fun OpenCityApp(
 
                             signedIn = signedIn,
 
-                            onNavigate = { page = it },
+                            onNavigate = { navigateTo(it) },
 
                             onDetail = { kind, id ->
 
@@ -653,6 +653,8 @@ private fun OpenCityApp(
                             revision = revision,
 
                             onLogin = login,
+
+                            onRegister = register,
 
                             onClick = {
 
@@ -681,36 +683,6 @@ private fun OpenCityApp(
                                     ) {
 
                                         Text("+ Gửi phản ánh hiện trường mới", fontWeight = FontWeight.Bold)
-
-                                    }
-
-                                    OutlinedButton(
-
-                                        onClick = { page = "dashboard" },
-
-                                        shape = RoundedCornerShape(14.dp),
-
-                                        modifier = Modifier.fillMaxWidth(),
-
-                                        border = BorderStroke(1.dp, OpenCityColors.BrandAzureBorder),
-
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = OpenCityColors.BrandAzure)
-
-                                    ) {
-
-                                        Row(
-
-                                            verticalAlignment = Alignment.CenterVertically,
-
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-
-                                        ) {
-
-                                            Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(16.dp))
-
-                                            Text("Xem biểu đồ tiến độ & thống kê đô thị", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-
-                                        }
 
                                     }
 
@@ -754,6 +726,8 @@ private fun OpenCityApp(
 
                             onLogin = login,
 
+                            onRegister = register,
+
                             onClick = {
 
                                 detailKind = "survey"
@@ -766,9 +740,49 @@ private fun OpenCityApp(
 
                         )
 
-                        "appointments" -> AppointmentsScreen(api = api, revision = revision)
+                        "appointments" -> if (!signedIn) {
 
-                        "administrative-feedback" -> AdministrativeFeedbackScreen(api = api, revision = revision)
+                            AuthRequiredScreen(
+
+                                title = "Đăng nhập để đặt lịch tiếp công dân",
+
+                                description = "Xác thực tài khoản công dân DX-OS để đăng ký lịch hẹn và nhận thông báo xác nhận.",
+
+                                onLogin = login,
+
+                                onRegister = register,
+
+                                onBack = { navigateBack() }
+
+                            )
+
+                        } else {
+
+                            AppointmentsScreen(api = api, revision = revision)
+
+                        }
+
+                        "administrative-feedback" -> if (!signedIn) {
+
+                            AuthRequiredScreen(
+
+                                title = "Đăng nhập để gửi phản ánh thủ tục",
+
+                                description = "Đăng nhập tài khoản công dân DX-OS để gửi góp ý về thủ tục hành chính và theo dõi phản hồi.",
+
+                                onLogin = login,
+
+                                onRegister = register,
+
+                                onBack = { navigateBack() }
+
+                            )
+
+                        } else {
+
+                            AdministrativeFeedbackScreen(api = api, revision = revision)
+
+                        }
 
                         "business-feedback" -> BusinessFeedbackScreen(
 
@@ -780,35 +794,19 @@ private fun OpenCityApp(
 
                             onLogin = login,
 
-                            onBack = { page = "home" }
-
-                        )
-
-                        "dashboard" -> MunicipalDashboardScreen(
-
-                            api = api,
-
-                            revision = revision,
-
-                            signedIn = signedIn,
-
-                            onDetailReport = { id ->
-
-                                detailKind = "report"
-
-                                detailId = id
-
-                                page = "detail"
-
-                            },
-
-                            onNewReport = { page = "new-report" },
-
-                            onBack = { page = "home" }
+                            onBack = { navigateBack() }
 
                         )
 
                         "air-quality" -> AirQualityScreen(api = api, revision = revision)
+
+                        "parking" -> ParkingScreen(api = api, revision = revision)
+
+                        "healthcare" -> HealthcareScreen(api = api, revision = revision, initialCategory = "all")
+
+                        "education" -> EducationScreen(api = api, revision = revision)
+
+                        "tourism" -> TourismScreen(api = api, revision = revision)
 
                         "find-bus" -> BusNetworkScreen(api = api, revision = revision, initialTab = "plan")
 
@@ -820,9 +818,49 @@ private fun OpenCityApp(
 
                             onClick = { detailKind = "communication"; detailId = it; page = "detail" })
 
-                        "community-groups" -> CommunityGroupsScreen(api = api, revision = revision)
+                        "community-groups" -> if (!signedIn) {
 
-                        "social-feedback" -> SocialFeedbackScreen(api = api, revision = revision)
+                            AuthRequiredScreen(
+
+                                title = "Đăng nhập để tham gia nhóm cộng đồng",
+
+                                description = "Đăng nhập tài khoản công dân DX-OS để kết nối và trao đổi cùng cộng đồng dân cư tại khu vực của bạn.",
+
+                                onLogin = login,
+
+                                onRegister = register,
+
+                                onBack = { navigateBack() }
+
+                            )
+
+                        } else {
+
+                            CommunityGroupsScreen(api = api, revision = revision)
+
+                        }
+
+                        "social-feedback" -> if (!signedIn) {
+
+                            AuthRequiredScreen(
+
+                                title = "Đăng nhập để tham gia góp ý, phản biện",
+
+                                description = "Đăng nhập tài khoản công dân DX-OS để đóng góp ý kiến vào các dự thảo và chủ trương đô thị.",
+
+                                onLogin = login,
+
+                                onRegister = register,
+
+                                onBack = { navigateBack() }
+
+                            )
+
+                        } else {
+
+                            SocialFeedbackScreen(api = api, revision = revision)
+
+                        }
 
                         "digital-wards" -> DigitalWardScreen(api = api, revision = revision, onNavigate = { page = it })
 
@@ -842,7 +880,7 @@ private fun OpenCityApp(
 
                             },
 
-                            onNavigate = { page = it }
+                            onNavigate = { navigateTo(it) }
 
                         )
 
@@ -851,8 +889,6 @@ private fun OpenCityApp(
                             signedIn = signedIn,
 
                             userName = auth.userName,
-
-                            isDispatcher = auth.isDispatcher,
 
                             roleBadge = auth.roleBadge,
 
@@ -870,39 +906,11 @@ private fun OpenCityApp(
 
                             },
 
-                            onSurveys = { page = "surveys" },
+                            onSurveys = { navigateTo("surveys") },
 
-                            onCatalog = { page = "catalog" },
+                            onCatalog = { navigateTo("catalog") },
 
-                            onBusinessFeedback = { page = "business-feedback" },
-
-                            onDashboard = { page = "dashboard" },
-
-                            onDispatcherHub = { page = "dispatcher-hub" }
-
-                        )
-
-                        "dispatcher-hub" -> DispatcherHubScreen(
-
-                            api = api,
-
-                            revision = revision,
-
-                            isDispatcher = auth.isDispatcher,
-
-                            onNavigateBack = { page = "account" },
-
-                            onViewReportDetail = { id ->
-
-                                detailKind = "report"
-
-                                detailId = id
-
-                                detailReturnPage = "dispatcher-hub"
-
-                                page = "detail"
-
-                            }
+                            onBusinessFeedback = { navigateTo("business-feedback") }
 
                         )
 
@@ -910,11 +918,9 @@ private fun OpenCityApp(
 
                             signedIn = signedIn,
 
-                            isDispatcher = auth.isDispatcher,
+                            onBack = { navigateBack() },
 
-                            onBack = { page = "home" },
-
-                            onNavigate = { page = it },
+                            onNavigate = { navigateTo(it) },
 
                             onLogin = login,
 
@@ -922,45 +928,85 @@ private fun OpenCityApp(
 
                         )
 
-                        "notifications" -> NotificationsScreen(
+                        "notifications" -> if (!signedIn) {
 
-                            api = api,
+                            AuthRequiredScreen(
 
-                            revision = revision,
+                                title = "Đăng nhập để xem thông báo",
 
-                            onReport = { id ->
+                                description = "Đăng nhập tài khoản công dân DX-OS để nhận thông báo tiến độ phản ánh và tin tức cá nhân hóa.",
 
-                                detailKind = "report"
+                                onLogin = login,
 
-                                detailId = id
+                                onRegister = register,
 
-                                revision++
+                                onBack = { page = notificationReturnPage }
 
-                                page = "detail"
+                            )
 
-                            }
+                        } else {
 
-                        )
+                            NotificationsScreen(
 
-                        "new-report" -> NewReportScreen(
+                                api = api,
 
-                            api = api,
+                                revision = revision,
 
-                            context = LocalContext.current,
+                                onReport = { id ->
 
-                            onCreated = { id ->
+                                    detailKind = "report"
 
-                                detailKind = "report"
+                                    detailId = id
 
-                                detailId = id
+                                    revision++
 
-                                revision++
+                                    page = "detail"
 
-                                page = "detail"
+                                }
 
-                            }
+                            )
 
-                        )
+                        }
+
+                        "new-report" -> if (!signedIn) {
+
+                            AuthRequiredScreen(
+
+                                title = "Đăng nhập để gửi phản ánh hiện trường",
+
+                                description = "Cần tài khoản công dân DX-OS để gửi hình ảnh, vị trí sự cố và theo dõi tiến độ xử lý.",
+
+                                onLogin = login,
+
+                                onRegister = register,
+
+                                onBack = { navigateBack() }
+
+                            )
+
+                        } else {
+
+                            NewReportScreen(
+
+                                api = api,
+
+                                context = LocalContext.current,
+
+                                onCreated = { id ->
+
+                                    detailKind = "report"
+
+                                    detailId = id
+
+                                    revision++
+
+                                    page = "detail"
+
+                                }
+
+                            )
+
+                        }
 
                         "detail" -> DetailScreen(
 
@@ -973,6 +1019,8 @@ private fun OpenCityApp(
                             revision = revision,
 
                             onLogin = login,
+
+                            onRegister = register,
 
                             onBack = {
 
@@ -1034,9 +1082,15 @@ private fun pageTitle(page: String, detailKind: String = ""): String = when (pag
 
     "business-feedback" -> "Doanh nghiệp kiến nghị"
 
-    "dashboard" -> "Dashboard Thống kê Đô thị"
-
     "air-quality" -> "Chất lượng không khí AQI"
+
+    "parking" -> "Bãi đỗ xe"
+
+    "healthcare" -> "Y tế & Cấp cứu"
+
+    "education" -> "Giáo dục & Trường học"
+
+    "tourism" -> "Du lịch & Di tích"
 
     "find-bus" -> "Mạng lưới xe buýt"
 
@@ -1053,8 +1107,6 @@ private fun pageTitle(page: String, detailKind: String = ""): String = when (pag
     "digital-wards" -> "Xã/phường số"
 
     "new-report" -> "Tạo phản ánh mới"
-
-    "dispatcher-hub" -> "Trung tâm Tác nghiệp Cán bộ"
 
     "catalog" -> "Danh mục dịch vụ"
 

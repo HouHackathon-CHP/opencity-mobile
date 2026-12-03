@@ -18,9 +18,11 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.LocationManager
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
+import kotlinx.coroutines.delay
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -82,6 +84,115 @@ fun NewReportScreen(
     var locating by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
+    var isRecording by remember { mutableStateOf(false) }
+    var recordingSeconds by remember { mutableIntStateOf(0) }
+    var transcribing by remember { mutableStateOf(false) }
+    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var audioFile by remember { mutableStateOf<File?>(null) }
+
+    LaunchedEffect(isRecording) {
+        if (isRecording) {
+            recordingSeconds = 0
+            while (isRecording) {
+                delay(1000L)
+                recordingSeconds++
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching {
+                recorder?.apply {
+                    stop()
+                    release()
+                }
+            }
+            recorder = null
+        }
+    }
+
+    fun startVoiceRecording() {
+        runCatching {
+            val outFile = File(context.cacheDir, "voice_report_${System.currentTimeMillis()}.m4a")
+            val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(context)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
+            mr.setAudioSource(MediaRecorder.AudioSource.MIC)
+            mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            mr.setAudioSamplingRate(16000)
+            mr.setAudioEncodingBitRate(64000)
+            mr.setOutputFile(outFile.absolutePath)
+            mr.prepare()
+            mr.start()
+            audioFile = outFile
+            recorder = mr
+            isRecording = true
+            message = null
+        }.onFailure { e ->
+            isRecording = false
+            recorder = null
+            message = "Không thể khởi động micro: ${e.message ?: "Lỗi thiết bị"}"
+            isSuccessMessage = false
+        }
+    }
+
+    fun stopAndTranscribeVoice() {
+        val currentRecorder = recorder
+        val currentFile = audioFile
+        recorder = null
+        isRecording = false
+        runCatching {
+            currentRecorder?.stop()
+            currentRecorder?.release()
+        }.onFailure {
+            runCatching { currentRecorder?.release() }
+        }
+        if (currentFile == null || !currentFile.exists() || currentFile.length() == 0L) {
+            message = "Không ghi nhận được dữ liệu âm thanh."
+            isSuccessMessage = false
+            return
+        }
+        transcribing = true
+        scope.launch {
+            try {
+                val res = api.transcribeVoice(currentFile)
+                val text = res.optString("text").trim()
+                val suggestedTitle = res.optString("suggested_title").trim()
+                val suggestedCat = res.optString("suggested_category").trim()
+                if (suggestedTitle.isNotBlank()) title = suggestedTitle
+                if (text.isNotBlank()) description = text
+                if (suggestedCat in categories) category = suggestedCat
+                if (text.isBlank() && suggestedTitle.isBlank()) {
+                    message = "Không nghe rõ nội dung, vui lòng nói gần micro hơn và thử lại."
+                    isSuccessMessage = false
+                } else {
+                    message = "AI đã chuyển giọng nói thành tiêu đề và nội dung."
+                    isSuccessMessage = true
+                }
+            } catch (e: Exception) {
+                message = "Lỗi nhận diện giọng nói: ${e.message ?: "Không kết nối được AI"}"
+                isSuccessMessage = false
+            } finally {
+                transcribing = false
+                runCatching { currentFile.delete() }
+            }
+        }
+    }
+
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            startVoiceRecording()
+        } else {
+            message = "Cần cấp quyền Micro để phản ánh bằng giọng nói."
+            isSuccessMessage = false
+        }
+    }
+
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { photo = it }
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         if (success) photo = cameraUri
@@ -159,7 +270,90 @@ fun NewReportScreen(
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
+
+        // Voice AI Card
+        Surface(
+            color = Color(0xFFF0F9FF),
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, OpenCityColors.BrandAzureBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        color = if (isRecording) OpenCityColors.BrandRedLight else OpenCityColors.BrandAzureLight,
+                        shape = CircleShape,
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isRecording) Icons.Default.GraphicEq else Icons.Default.Mic,
+                                contentDescription = null,
+                                tint = if (isRecording) OpenCityColors.BrandRedDark else OpenCityColors.BrandAzure,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Phản ánh bằng Giọng nói AI",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = OpenCityColors.TextMain
+                        )
+                        Text(
+                            text = "Nói mô tả sự cố, AI sẽ tự động điền tiêu đề, nội dung và lĩnh vực.",
+                            fontSize = 11.5.sp,
+                            color = OpenCityColors.TextSecondary,
+                            lineHeight = 15.sp
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        if (isRecording) {
+                            stopAndTranscribeVoice()
+                        } else {
+                            val granted = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (granted) startVoiceRecording() else askMic.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    enabled = !transcribing && !busy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isRecording) Color(0xFFDC2626) else OpenCityColors.BrandAzure
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                ) {
+                    if (transcribing) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                        Spacer(Modifier.width(8.dp))
+                        Text("AI đang nhận diện giọng nói...", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    } else if (isRecording) {
+                        Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Dừng & chuyển văn bản (${recordingSeconds}s)", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    } else {
+                        Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Thu âm phản ánh ngay", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
 
         // Feedback / Error Banner
         message?.let { msg ->
