@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 package org.houhackathon.opencity
 
 import android.content.Context

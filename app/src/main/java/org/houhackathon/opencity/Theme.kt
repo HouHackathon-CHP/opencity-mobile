@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 package org.houhackathon.opencity
 
 import androidx.compose.foundation.shape.RoundedCornerShape

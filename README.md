@@ -60,4 +60,4 @@ Bản đồ hiển thị các phản ánh của tài khoản đang đăng nhập
 
 ## Công nghệ và giấy phép
 
-Kotlin, Jetpack Compose, Android Gradle Plugin, AppAuth, OkHttp và MapLibre Native Android. Mã nguồn repo phát hành theo [MIT](LICENSE). AppAuth dùng Apache-2.0, MapLibre Native dùng BSD-2-Clause; đây đều là giấy phép được OSI phê duyệt. Tài nguyên tile/dữ liệu bản đồ có điều kiện sử dụng riêng.
+Ứng dụng dùng Kotlin, Jetpack Compose, Android Gradle Plugin, AppAuth, OkHttp và MapLibre Native Android. [MIT](LICENSE) là giấy phép mặc định của repo. Các tệp ghi Apache-2.0 và Gradle Wrapper có [toàn văn giấy phép Apache-2.0](LICENSES/Apache-2.0.txt) kèm theo. Dữ liệu và máy chủ tile tuân theo [ghi công và điều kiện của OpenStreetMap](https://www.openstreetmap.org/copyright).
