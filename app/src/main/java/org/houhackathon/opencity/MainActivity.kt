@@ -278,7 +278,7 @@ private fun OpenCityApp(
 
                     color = OpenCityColors.CardBg,
 
-                    shadowElevation = 2.dp,
+                    shadowElevation = 0.dp,
 
                     modifier = Modifier.fillMaxWidth()
 
@@ -294,13 +294,13 @@ private fun OpenCityApp(
 
                             .padding(
 
-                                start = if (page in rootPages) 18.dp else 6.dp,
+                                start = if (page in rootPages) 14.dp else 4.dp,
 
-                                end = 18.dp,
+                                end = 12.dp,
 
-                                top = 8.dp,
+                                top = 6.dp,
 
-                                bottom = 8.dp
+                                bottom = 6.dp
 
                             ),
 
@@ -312,7 +312,7 @@ private fun OpenCityApp(
 
                         if (page in rootPages) {
 
-                            OpenCityLogo(size = 36.dp, showSubtitle = true)
+                            OpenCityLogo(size = 32.dp, showSubtitle = true)
 
 
 
@@ -456,9 +456,9 @@ private fun OpenCityApp(
 
                         containerColor = OpenCityColors.CardBg,
 
-                        tonalElevation = 8.dp,
+                        tonalElevation = 2.dp,
 
-                        modifier = Modifier.shadow(8.dp)
+                        modifier = Modifier
 
                     ) {
 
@@ -596,7 +596,7 @@ private fun OpenCityApp(
 
                 val publicPage = guestMode || page in setOf(
 
-                    "home", "news", "hotlines", "catalog", "account", "bus-network", "air-quality",
+                    "home", "news", "hotlines", "catalog", "account", "bus-network", "air-quality", "green-route",
 
                     "digital-wards", "communications", "community-groups", "surveys", "business-feedback"
 
@@ -798,7 +798,9 @@ private fun OpenCityApp(
 
                         )
 
-                        "air-quality" -> AirQualityScreen(api = api, revision = revision)
+                        "air-quality" -> AirQualityScreen(api = api, revision = revision, onOpenGreenRoute = { navigateTo("green-route") })
+
+                        "green-route" -> GreenRouteScreen(api = api, revision = revision)
 
                         "parking" -> ParkingScreen(api = api, revision = revision)
 
@@ -1083,6 +1085,8 @@ private fun pageTitle(page: String, detailKind: String = ""): String = when (pag
     "business-feedback" -> "Doanh nghiệp kiến nghị"
 
     "air-quality" -> "Chất lượng không khí AQI"
+
+    "green-route" -> "Lộ trình xanh (AQI)"
 
     "parking" -> "Bãi đỗ xe"
 

@@ -33,14 +33,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,11 +81,14 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.FillExtrusionLayer
 import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
+import kotlin.math.roundToInt
 
 enum class MapCategory(
     val key: String,
@@ -86,19 +97,19 @@ enum class MapCategory(
     val themeColor: Color,
     val activeBg: Color
 ) {
-    ALL(
-        key = "all",
-        title = "Đa tầng GIS",
-        icon = Icons.Default.Layers,
-        themeColor = Color(0xFF1E293B),
-        activeBg = Color(0xFFF1F5F9)
-    ),
     REPORTS(
         key = "reports",
         title = "Phản ánh",
         icon = Icons.Default.Place,
         themeColor = Color(0xFFEF4444),
         activeBg = Color(0xFFFEF2F2)
+    ),
+    AQI(
+        key = "aqi",
+        title = "Không khí",
+        icon = Icons.Default.Air,
+        themeColor = Color(0xFFD97706),
+        activeBg = Color(0xFFFFFBEB)
     ),
     BUS(
         key = "bus",
@@ -107,12 +118,33 @@ enum class MapCategory(
         themeColor = Color(0xFF0284C7),
         activeBg = Color(0xFFEFF6FF)
     ),
-    AQI(
-        key = "aqi",
-        title = "Vùng AQI",
-        icon = Icons.Default.Air,
-        themeColor = Color(0xFFD97706),
-        activeBg = Color(0xFFFFFBEB)
+    PARKING(
+        key = "parking",
+        title = "Đỗ xe",
+        icon = Icons.Default.LocalParking,
+        themeColor = Color(0xFF0284C7),
+        activeBg = Color(0xFFE0F2FE)
+    ),
+    EDUCATION(
+        key = "education",
+        title = "Trường học",
+        icon = Icons.Default.School,
+        themeColor = Color(0xFF4F46E5),
+        activeBg = Color(0xFFEEF2FF)
+    ),
+    HEALTHCARE(
+        key = "healthcare",
+        title = "Y tế",
+        icon = Icons.Default.LocalHospital,
+        themeColor = Color(0xFFE11D48),
+        activeBg = Color(0xFFFFF1F2)
+    ),
+    TOURISM(
+        key = "tourism",
+        title = "Du lịch",
+        icon = Icons.Default.Attractions,
+        themeColor = Color(0xFFBE123C),
+        activeBg = Color(0xFFFFF1F2)
     )
 }
 
@@ -128,11 +160,47 @@ enum class GisLayer(
     REPORTS(
         key = "reports",
         title = "Phản ánh",
-        badgeLabel = "PHẢN ÁNH HIỆN TRƯỜNG",
+        badgeLabel = "PHẢN ÁNH",
         icon = Icons.Default.Place,
         activeColor = Color(0xFFEF4444),
         activeBg = Color(0xFFFEF2F2),
         borderColor = Color(0xFFFECACA)
+    ),
+    PARKING(
+        key = "parking",
+        title = "Đỗ xe",
+        badgeLabel = "ĐIỂM ĐỖ XE",
+        icon = Icons.Default.LocalParking,
+        activeColor = Color(0xFF0284C7),
+        activeBg = Color(0xFFE0F2FE),
+        borderColor = Color(0xFFBAE6FD)
+    ),
+    EDUCATION(
+        key = "education",
+        title = "Trường học",
+        badgeLabel = "TRƯỜNG HỌC",
+        icon = Icons.Default.School,
+        activeColor = Color(0xFF4F46E5),
+        activeBg = Color(0xFFEEF2FF),
+        borderColor = Color(0xFFC7D2FE)
+    ),
+    HEALTHCARE(
+        key = "healthcare",
+        title = "Y tế",
+        badgeLabel = "CƠ SỞ Y TẾ",
+        icon = Icons.Default.LocalHospital,
+        activeColor = Color(0xFFE11D48),
+        activeBg = Color(0xFFFFF1F2),
+        borderColor = Color(0xFFFECDD3)
+    ),
+    TOURISM(
+        key = "tourism",
+        title = "Du lịch",
+        badgeLabel = "ĐIỂM DU LỊCH",
+        icon = Icons.Default.Attractions,
+        activeColor = Color(0xFFBE123C),
+        activeBg = Color(0xFFFFF1F2),
+        borderColor = Color(0xFFFECDD3)
     ),
     BUS_STOPS(
         key = "bus_stops",
@@ -145,8 +213,8 @@ enum class GisLayer(
     ),
     AQI_SENSORS(
         key = "aqi_sensors",
-        title = "Vùng AQI",
-        badgeLabel = "VÙNG CHẤT LƯỢNG KHÔNG KHÍ",
+        title = "Không khí",
+        badgeLabel = "TRẠM KHÔNG KHÍ",
         icon = Icons.Default.Air,
         activeColor = Color(0xFFD97706),
         activeBg = Color(0xFFFFFBEB),
@@ -206,6 +274,302 @@ private val reportStates = linkedMapOf(
 
 private const val MAP_STYLE_POSITRON = "https://tiles.openfreemap.org/styles/positron"
 
+private fun buildingTiltForZoom(zoom: Double): Double = when {
+    zoom >= 15.0 -> 56.0
+    zoom >= 14.0 -> 50.0
+    zoom >= 13.0 -> 40.0
+    zoom >= 12.2 -> 26.0
+    else -> 0.0
+}
+
+private fun pitchedCamera(target: LatLng, zoom: Double, bearing: Double = -16.0): CameraPosition =
+    CameraPosition.Builder()
+        .target(target)
+        .zoom(zoom)
+        .tilt(buildingTiltForZoom(zoom))
+        .bearing(bearing)
+        .build()
+
+private fun routeFitPoints(coords: List<LatLng>, origin: LatLng, dest: LatLng): List<LatLng> {
+    val minLat = minOf(origin.latitude, dest.latitude) - 0.22
+    val maxLat = maxOf(origin.latitude, dest.latitude) + 0.22
+    val minLon = minOf(origin.longitude, dest.longitude) - 0.22
+    val maxLon = maxOf(origin.longitude, dest.longitude) + 0.22
+    val onRoute = coords.filter { it.latitude in minLat..maxLat && it.longitude in minLon..maxLon }
+    return if (onRoute.size >= 2) onRoute else listOf(origin, dest)
+}
+
+private fun MapLibreMap.fitRouteBetween(points: List<LatLng>, topPx: Int, bottomPx: Int) {
+    if (points.size < 2) return
+    val bounds = LatLngBounds.Builder().apply { points.forEach { include(it) } }.build()
+    setPadding(56, topPx, 56, bottomPx)
+    animateCamera(
+        CameraUpdateFactory.newLatLngBounds(bounds, 24),
+        700,
+        object : MapLibreMap.CancelableCallback {
+            override fun onFinish() {
+                val pos = cameraPosition
+                val zoom = pos.zoom.coerceAtMost(15.2)
+                val tilt = when {
+                    zoom >= 14.6 -> 36.0
+                    zoom >= 13.4 -> 26.0
+                    zoom >= 12.2 -> 14.0
+                    else -> 0.0
+                }
+                easeCamera(
+                    CameraUpdateFactory.newCameraPosition(
+                        CameraPosition.Builder(pos)
+                            .zoom(zoom)
+                            .tilt(tilt)
+                            .bearing(-16.0)
+                            .build()
+                    ),
+                    380
+                )
+            }
+
+            override fun onCancel() {}
+        }
+    )
+}
+
+private fun MapLibreMap.easePitchForBuildings() {
+    val current = cameraPosition
+    val tilt = buildingTiltForZoom(current.zoom)
+    if (kotlin.math.abs(current.tilt - tilt) < 6.0) return
+    easeCamera(
+        CameraUpdateFactory.newCameraPosition(
+            CameraPosition.Builder(current)
+                .tilt(tilt)
+                .bearing(if (tilt > 0.0) -16.0 else current.bearing)
+                .build()
+        ),
+        450
+    )
+}
+
+private fun addOpenCity3dBuildings(style: Style) {
+    if (style.getSource("openmaptiles") == null || style.getLayer("3d-buildings") != null) return
+    val heightExpr = Expression.coalesce(Expression.get("render_height"), Expression.literal(12))
+    val baseExpr = Expression.coalesce(Expression.get("render_min_height"), Expression.literal(0))
+    val buildingsLayer = FillExtrusionLayer("3d-buildings", "openmaptiles").apply {
+        sourceLayer = "building"
+        minZoom = 12f
+        setProperties(
+            PropertyFactory.fillExtrusionColor(
+                Expression.interpolate(
+                    Expression.linear(),
+                    heightExpr,
+                    Expression.stop(0, Expression.color(android.graphics.Color.parseColor("#F4F6F8"))),
+                    Expression.stop(18, Expression.color(android.graphics.Color.parseColor("#E4E8EE"))),
+                    Expression.stop(45, Expression.color(android.graphics.Color.parseColor("#C5CED8"))),
+                    Expression.stop(90, Expression.color(android.graphics.Color.parseColor("#8E9AAB"))),
+                    Expression.stop(180, Expression.color(android.graphics.Color.parseColor("#5E6B7C")))
+                )
+            ),
+            PropertyFactory.fillExtrusionHeight(
+                Expression.interpolate(
+                    Expression.linear(),
+                    Expression.zoom(),
+                    Expression.stop(12, Expression.literal(0)),
+                    Expression.stop(13.4, heightExpr)
+                )
+            ),
+            PropertyFactory.fillExtrusionBase(
+                Expression.interpolate(
+                    Expression.linear(),
+                    Expression.zoom(),
+                    Expression.stop(12, Expression.literal(0)),
+                    Expression.stop(13.4, baseExpr)
+                )
+            ),
+            PropertyFactory.fillExtrusionOpacity(0.92f)
+        )
+    }
+    val firstLabelId = style.layers.firstOrNull { it is SymbolLayer }?.id
+    if (firstLabelId != null) style.addLayerBelow(buildingsLayer, firstLabelId)
+    else style.addLayer(buildingsLayer)
+}
+
+private fun foldVi(raw: String): String {
+    val map = mapOf(
+        'à' to 'a', 'á' to 'a', 'ạ' to 'a', 'ả' to 'a', 'ã' to 'a',
+        'â' to 'a', 'ầ' to 'a', 'ấ' to 'a', 'ậ' to 'a', 'ẩ' to 'a', 'ẫ' to 'a',
+        'ă' to 'a', 'ằ' to 'a', 'ắ' to 'a', 'ặ' to 'a', 'ẳ' to 'a', 'ẵ' to 'a',
+        'è' to 'e', 'é' to 'e', 'ẹ' to 'e', 'ẻ' to 'e', 'ẽ' to 'e',
+        'ê' to 'e', 'ề' to 'e', 'ế' to 'e', 'ệ' to 'e', 'ể' to 'e', 'ễ' to 'e',
+        'ì' to 'i', 'í' to 'i', 'ị' to 'i', 'ỉ' to 'i', 'ĩ' to 'i',
+        'ò' to 'o', 'ó' to 'o', 'ọ' to 'o', 'ỏ' to 'o', 'õ' to 'o',
+        'ô' to 'o', 'ồ' to 'o', 'ố' to 'o', 'ộ' to 'o', 'ổ' to 'o', 'ỗ' to 'o',
+        'ơ' to 'o', 'ờ' to 'o', 'ớ' to 'o', 'ợ' to 'o', 'ở' to 'o', 'ỡ' to 'o',
+        'ù' to 'u', 'ú' to 'u', 'ụ' to 'u', 'ủ' to 'u', 'ũ' to 'u',
+        'ư' to 'u', 'ừ' to 'u', 'ứ' to 'u', 'ự' to 'u', 'ử' to 'u', 'ữ' to 'u',
+        'ỳ' to 'y', 'ý' to 'y', 'ỵ' to 'y', 'ỷ' to 'y', 'ỹ' to 'y',
+        'đ' to 'd'
+    )
+    return buildString(raw.length) {
+        raw.lowercase().forEach { ch -> append(map[ch] ?: ch) }
+    }
+}
+
+private fun endpointSuggestions(
+    draft: String,
+    catalog: List<GreenPlaceSuggestion>,
+    remote: List<FacilityRoutePoint>
+): List<FacilityRoutePoint> {
+    val q = draft.trim()
+    fun hit(pt: FacilityRoutePoint) =
+        q.isBlank() || foldVi(pt.label).contains(foldVi(q)) || foldVi(pt.subtitle).contains(foldVi(q))
+    val local = catalog.map { it.point }.filter(::hit).take(6)
+    val extra = if (q.length >= 2) remote.filter(::hit) else emptyList()
+    return (local + extra).distinctBy { "${it.lat},${it.lon},${it.label}" }.take(8)
+}
+
+@Composable
+private fun MapEndpointField(
+    label: String,
+    value: String,
+    placeholder: String,
+    accent: Color,
+    pinBackground: Color,
+    squareDot: Boolean,
+    onValueChange: (String) -> Unit,
+    onFocused: () -> Unit,
+    onCleared: () -> Unit,
+    onPickOnMap: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = Color.White,
+        shadowElevation = 4.dp,
+        border = BorderStroke(1.dp, Color(0xFFE6E8EC))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                Modifier
+                    .size(9.dp)
+                    .clip(if (squareDot) RoundedCornerShape(2.dp) else CircleShape)
+                    .background(accent)
+            )
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                color = OpenCityColors.TextMuted,
+                modifier = Modifier.width(62.dp)
+            )
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        fontSize = 14.sp,
+                        color = OpenCityColors.TextLight,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    textStyle = LocalTextStyle.current.copy(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = OpenCityColors.TextMain
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { state ->
+                            if (state.isFocused) onFocused() else onCleared()
+                        }
+                )
+            }
+            Icon(
+                Icons.Default.AddLocationAlt,
+                contentDescription = "Chọn $label trên bản đồ",
+                tint = accent,
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(pinBackground)
+                    .clickable { onPickOnMap() }
+                    .padding(5.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MapSuggestionList(
+    items: List<FacilityRoutePoint>,
+    loading: Boolean,
+    onPick: (FacilityRoutePoint) -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = Color.White,
+        shadowElevation = 8.dp,
+        border = BorderStroke(1.dp, Color(0xFFE6E8EC))
+    ) {
+        Column {
+            if (items.isEmpty()) {
+                Text(
+                    text = if (loading) "Đang tìm địa điểm..." else "Không thấy địa điểm phù hợp",
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    fontSize = 13.sp,
+                    color = OpenCityColors.TextMuted
+                )
+            }
+            items.forEach { pt ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onPick(pt) }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Place,
+                        contentDescription = null,
+                        tint = Color(0xFF1F4B7A),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = pt.label,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = OpenCityColors.TextMain,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (pt.subtitle.isNotBlank() && pt.subtitle != pt.label) {
+                            Text(
+                                text = pt.subtitle,
+                                fontSize = 12.sp,
+                                color = OpenCityColors.TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun MapScreen(
     api: ApiClient,
@@ -217,10 +581,20 @@ fun MapScreen(
     var loading by remember { mutableStateOf(true) }
     var reload by remember { mutableIntStateOf(0) }
 
-    var currentCategory by remember { mutableStateOf(MapCategory.ALL) }
+    var currentCategory by remember { mutableStateOf(MapCategory.REPORTS) }
 
     var allLayersSelection by remember {
-        mutableStateOf(setOf(GisLayer.REPORTS, GisLayer.BUS_STOPS, GisLayer.AQI_SENSORS))
+        mutableStateOf(
+            setOf(
+                GisLayer.REPORTS,
+                GisLayer.PARKING,
+                GisLayer.EDUCATION,
+                GisLayer.HEALTHCARE,
+                GisLayer.TOURISM,
+                GisLayer.BUS_STOPS,
+                GisLayer.AQI_SENSORS
+            )
+        )
     }
 
     var reportStatusFilter by remember { mutableStateOf("all") }
@@ -237,6 +611,12 @@ fun MapScreen(
     var aqiFilterLevel by remember { mutableStateOf("all") }
 
     var searchQuery by remember { mutableStateOf("") }
+    var endpointFocus by remember { mutableStateOf<String?>(null) }
+    var originDraft by remember { mutableStateOf("") }
+    var destDraft by remember { mutableStateOf("") }
+    var placeCatalog by remember { mutableStateOf<List<GreenPlaceSuggestion>>(emptyList()) }
+    var addressHits by remember { mutableStateOf<List<FacilityRoutePoint>>(emptyList()) }
+    var addressLoading by remember { mutableStateOf(false) }
 
     var selectedPoint by remember { mutableStateOf<GisMapPoint?>(null) }
 
@@ -250,8 +630,111 @@ fun MapScreen(
     var isSearchingArea by remember { mutableStateOf(false) }
 
     var mapLibreMapRef by remember { mutableStateOf<MapLibreMap?>(null) }
+    val context = LocalContext.current
+    var userCoords by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+
+    var routeOrigin by remember {
+        mutableStateOf(FacilityRoutePoint("Vị trí của bạn", 21.0285, 105.8542, "Vị trí của bạn"))
+    }
+    var routeDest by remember { mutableStateOf<FacilityRoutePoint?>(null) }
+    val focusManager = LocalFocusManager.current
+
+    val catalogKey = userCoords?.let { "${(it.first * 50).toInt()}_${(it.second * 50).toInt()}" } ?: "default"
+    LaunchedEffect(catalogKey) {
+        val coords = userCoords ?: (21.0285 to 105.8542)
+        placeCatalog = runCatching { loadOpenCityPlaceSuggestions(api, coords) }.getOrDefault(placeCatalog)
+    }
+    LaunchedEffect(endpointFocus, originDraft, destDraft) {
+        val q = (if (endpointFocus == "dest") destDraft else originDraft).trim()
+        if (endpointFocus == null || q.length < 2) {
+            addressHits = emptyList()
+            addressLoading = false
+            return@LaunchedEffect
+        }
+        addressLoading = true
+        delay(350)
+        addressHits = runCatching { searchNominatimPlaces(q) }.getOrDefault(emptyList())
+        addressLoading = false
+    }
+    var routeProfile by remember { mutableStateOf("foot") } // "foot" | "driving"
+    var greenComparison by remember { mutableStateOf<GreenRouteComparison?>(null) }
+    var greenSelectedMode by remember { mutableStateOf("green") } // "green" | "fastest"
+    var routeLoading by remember { mutableStateOf(false) }
+    var routeError by remember { mutableStateOf<String?>(null) }
+    var routingPanelOpen by remember { mutableStateOf(false) }
+    var pickerTarget by remember { mutableStateOf<String?>(null) } // "origin" | "dest" | null
+    var pickingTarget by remember { mutableStateOf<String?>(null) } // "origin" | "dest" | null
+    var showRouteSteps by remember { mutableStateOf(false) }
+    var lastRerouteAt by remember { mutableLongStateOf(0L) }
+
+    val aqiSamples = remember(allPoints) {
+        allPoints.mapNotNull { pt ->
+            if (pt.layer == GisLayer.AQI_SENSORS && pt.aqiValue != null) {
+                AqiStationSample(pt.id, pt.title, pt.lat, pt.lon, pt.aqiValue)
+            } else null
+        }
+    }
+
+    fun startGreenRouteTo(
+        dest: FacilityRoutePoint,
+        prof: String = routeProfile,
+        originOverride: FacilityRoutePoint? = null
+    ) {
+        val origin = originOverride ?: if (routeOrigin.label == "Vị trí của bạn") {
+            val c = userCoords ?: (21.0285 to 105.8542)
+            FacilityRoutePoint("Vị trí của bạn", c.first, c.second, "Vị trí của bạn")
+        } else {
+            routeOrigin
+        }
+        routeOrigin = origin
+        routeDest = dest
+        routeProfile = prof
+        routingPanelOpen = true
+        selectedPoint = null
+        isListExpanded = false
+        showRouteSteps = false
+        routeError = null
+        scope.launch {
+            routeLoading = true
+            try {
+                greenComparison = computeGreenRouteComparison(origin, dest, prof, aqiSamples)
+                greenSelectedMode = "green"
+            } catch (e: Exception) {
+                routeError = e.message ?: "Không tìm được đường đi"
+            } finally {
+                routeLoading = false
+            }
+        }
+    }
+
+    LiveLocationTracker(enabled = true) { lat, lon ->
+        userCoords = lat to lon
+        if (routeOrigin.label == "Vị trí của bạn") {
+            routeOrigin = routeOrigin.copy(lat = lat, lon = lon)
+        }
+        val comp = greenComparison
+        val dest = routeDest
+        if (comp != null && dest != null && routeOrigin.label == "Vị trí của bạn" && !routeLoading) {
+            val active = if (greenSelectedMode == "green") comp.greenRoute else comp.fastestRoute
+            val offRouteMeters = distanceToRouteMeters(lat, lon, active.coords)
+            val now = System.currentTimeMillis()
+            if (offRouteMeters > 55.0 && now - lastRerouteAt > 10_000L) {
+                lastRerouteAt = now
+                val origin = FacilityRoutePoint("Vị trí của bạn", lat, lon, "Vị trí của bạn")
+                routeOrigin = origin
+                scope.launch {
+                    runCatching {
+                        greenComparison = computeGreenRouteComparison(origin, dest, routeProfile, aqiSamples)
+                    }
+                }
+            }
+        }
+    }
 
     LaunchedEffect(revision, reload) {
+        if (userCoords == null) {
+            userCoords = resolveFacilityLocation(context)
+        }
         loading = true
         try {
             val reportList = try {
@@ -284,7 +767,31 @@ fun MapScreen(
                 emptyList()
             }
 
-            allPoints = reportList + busStopList + aqiList
+            val parkingList = try {
+                api.list("/parking").mapNotNull { it.asUrbanPlacePoint(GisLayer.PARKING, "Điểm đỗ xe") }
+            } catch (_: Exception) {
+                emptyList()
+            }
+
+            val educationList = try {
+                api.list("/facilities?facility_type=education").mapNotNull { it.asUrbanPlacePoint(GisLayer.EDUCATION, "Trường học") }
+            } catch (_: Exception) {
+                emptyList()
+            }
+
+            val healthcareList = try {
+                api.list("/facilities?facility_type=healthcare").mapNotNull { it.asUrbanPlacePoint(GisLayer.HEALTHCARE, "Cơ sở y tế") }
+            } catch (_: Exception) {
+                emptyList()
+            }
+
+            val tourismList = try {
+                api.list("/tourism/destinations").mapNotNull { it.asUrbanPlacePoint(GisLayer.TOURISM, "Điểm du lịch") }
+            } catch (_: Exception) {
+                emptyList()
+            }
+
+            allPoints = reportList + parkingList + educationList + healthcareList + tourismList + busStopList + aqiList
 
             val busRoutesList = try {
                 api.list("/bus/routes")
@@ -374,15 +881,17 @@ fun MapScreen(
         } else {
             allPoints.filter { pt ->
                 val categoryMatches = when (currentCategory) {
-                    MapCategory.ALL -> pt.layer in allLayersSelection
                     MapCategory.REPORTS -> pt.layer == GisLayer.REPORTS
                     MapCategory.BUS -> pt.layer == GisLayer.BUS_STOPS
                     MapCategory.AQI -> pt.layer == GisLayer.AQI_SENSORS
+                    MapCategory.PARKING -> pt.layer == GisLayer.PARKING
+                    MapCategory.EDUCATION -> pt.layer == GisLayer.EDUCATION
+                    MapCategory.HEALTHCARE -> pt.layer == GisLayer.HEALTHCARE
+                    MapCategory.TOURISM -> pt.layer == GisLayer.TOURISM
                 }
                 if (!categoryMatches) return@filter false
 
                 val subFilterMatches = when (currentCategory) {
-                    MapCategory.ALL -> true
                     MapCategory.REPORTS -> {
                         when (reportStatusFilter) {
                             "all" -> true
@@ -406,11 +915,13 @@ fun MapScreen(
                             else -> true
                         }
                     }
+                    MapCategory.PARKING, MapCategory.EDUCATION, MapCategory.HEALTHCARE, MapCategory.TOURISM -> true
                 }
                 if (!subFilterMatches) return@filter false
 
-                if (selectedRadius < 25f && (currentCategory == MapCategory.ALL || currentCategory == MapCategory.BUS)) {
-                    val d = calcDistanceKm(pt.lat, pt.lon, 21.0285, 105.8542)
+                if (selectedRadius < 25f && currentCategory in setOf(MapCategory.BUS, MapCategory.PARKING, MapCategory.EDUCATION, MapCategory.HEALTHCARE, MapCategory.TOURISM)) {
+                    val ref = userCoords ?: (21.0285 to 105.8542)
+                    val d = calcDistanceKm(pt.lat, pt.lon, ref.first, ref.second)
                     if (d > selectedRadius) return@filter false
                 }
 
@@ -461,25 +972,30 @@ fun MapScreen(
                 currentRouteCoords.forEach { boundsBuilder.include(it) }
                 map.animateCamera(
                     CameraUpdateFactory.newLatLngBounds(boundsBuilder.build(), 120),
-                    700
+                    700,
+                    object : MapLibreMap.CancelableCallback {
+                        override fun onFinish() { map.easePitchForBuildings() }
+                        override fun onCancel() {}
+                    }
                 )
             } catch (_: Exception) {
             }
         }
     }
 
-    LaunchedEffect(selectedRadius, mapLibreMapRef) {
+    LaunchedEffect(selectedRadius, mapLibreMapRef, greenComparison) {
+        if (greenComparison != null) return@LaunchedEffect
         if (selectedBusRoute == null || selectedBusRoute == "all") {
             val map = mapLibreMapRef ?: return@LaunchedEffect
             val targetZoom = when {
-                selectedRadius <= 3.5f -> 12.5
-                selectedRadius <= 5.5f -> 11.8
-                selectedRadius <= 12f -> 11.0
-                else -> 10.2
+                selectedRadius <= 3.5f -> 14.2
+                selectedRadius <= 5.5f -> 13.2
+                selectedRadius <= 12f -> 12.2
+                else -> 11.0
             }
             try {
                 map.animateCamera(
-                    CameraUpdateFactory.newLatLngZoom(LatLng(21.0285, 105.8542), targetZoom),
+                    CameraUpdateFactory.newCameraPosition(pitchedCamera(LatLng(21.0285, 105.8542), targetZoom)),
                     500
                 )
             } catch (_: Exception) {
@@ -495,9 +1011,15 @@ fun MapScreen(
         GisMapLibreView(
             points = visiblePoints,
             selectedPoint = selectedPoint,
-            showAqiZones = (currentCategory == MapCategory.AQI),
-            routeCoordinates = if (currentCategory == MapCategory.BUS) currentRouteCoords else emptyList(),
+            userCoords = userCoords,
+            showAqiZones = (currentCategory == MapCategory.AQI || (greenComparison != null && pickingTarget == null)),
+            routeCoordinates = if (currentCategory == MapCategory.BUS && pickingTarget == null) currentRouteCoords else emptyList(),
             routeColorHex = currentRouteColor,
+            greenComparison = if (pickingTarget == null) greenComparison else null,
+            greenSelectedMode = greenSelectedMode,
+            routeOrigin = if (pickingTarget != "origin") routeOrigin else null,
+            routeDest = if (pickingTarget != "dest") routeDest else null,
+            isPicking = pickingTarget != null,
             onMapReady = { map -> mapLibreMapRef = map },
             onMarkerClick = { point ->
                 selectedPoint = point
@@ -584,145 +1106,283 @@ fun MapScreen(
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 6.dp)
-        ) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = Color.White.copy(alpha = 0.95f),
-                shadowElevation = 4.dp,
-                border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+        if (pickingTarget != null) {
+            val isOriginPick = pickingTarget == "origin"
+            val pickAccent = if (isOriginPick) Color(0xFF059669) else Color(0xFFE11D48)
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = null,
-                        tint = currentCategory.themeColor,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (searchQuery.isEmpty()) {
-                            Text(
-                                text = when (currentCategory) {
-                                    MapCategory.ALL -> "Tìm trạm buýt, phản ánh, vùng AQI..."
-                                    MapCategory.REPORTS -> "Tìm sự cố, địa chỉ phản ánh..."
-                                    MapCategory.BUS -> "Tìm tên trạm buýt, số hiệu tuyến (01, 32, BRT...)..."
-                                    MapCategory.AQI -> "Tìm vùng quan trắc, quận/huyện..."
-                                },
-                                fontSize = 12.sp,
-                                color = OpenCityColors.TextLight
-                            )
-                        }
-                        TextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent,
-                                disabledContainerColor = Color.Transparent,
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent
-                            ),
-                            singleLine = true,
-                            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp)
-                        )
+                Surface(color = Color.White, shape = CircleShape, shadowElevation = 6.dp) {
+                    IconButton(onClick = { pickingTarget = null }, modifier = Modifier.size(44.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại", tint = OpenCityColors.TextMain)
                     }
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(
-                            onClick = { searchQuery = "" },
-                            modifier = Modifier.size(24.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Xóa tìm kiếm",
-                                tint = OpenCityColors.TextLight,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
+                }
+
+                Surface(color = Color.White.copy(alpha = 0.96f), shape = RoundedCornerShape(20.dp), shadowElevation = 4.dp) {
+                    Text(
+                        text = if (isOriginPick) "Kéo bản đồ chọn Điểm đi" else "Kéo bản đồ chọn Điểm đến",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = OpenCityColors.TextMain,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+
+                Surface(color = Color.White, shape = CircleShape, shadowElevation = 6.dp) {
+                    IconButton(
+                        onClick = {
+                            val c = userCoords ?: (21.0285 to 105.8542)
+                            mapLibreMapRef?.animateCamera(CameraUpdateFactory.newCameraPosition(pitchedCamera(LatLng(c.first, c.second), 15.5)), 450)
+                        },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(Icons.Default.MyLocation, contentDescription = "Vị trí của bạn", tint = OpenCityColors.TextMain)
                     }
                 }
             }
 
-            Spacer(Modifier.height(6.dp))
+            Box(modifier = Modifier.align(Alignment.Center), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(pickAccent.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.GpsFixed,
+                        contentDescription = null,
+                        tint = pickAccent,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+            }
 
             Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = Color.White.copy(alpha = 0.95f),
-                shadowElevation = 4.dp,
-                border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                color = Color.White,
+                shape = RoundedCornerShape(24.dp),
+                shadowElevation = 10.dp
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    MapCategory.entries.forEach { cat ->
-                        val isSelected = currentCategory == cat
-                        val count = when (cat) {
-                            MapCategory.ALL -> allPoints.size
-                            MapCategory.REPORTS -> reportsCount
-                            MapCategory.BUS -> busStopsCount
-                            MapCategory.AQI -> aqiSensorsCount
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    if (cat != MapCategory.BUS) {
-                                        selectedBusRoute = null
-                                    }
-                                    currentCategory = cat
-                                    selectedPoint = null
-                                    isListExpanded = false
-                                },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) cat.themeColor else Color.Transparent
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(vertical = 5.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = cat.icon,
-                                        contentDescription = null,
-                                        tint = if (isSelected) Color.White else cat.themeColor,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = cat.title,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
-                                        color = if (isSelected) Color.White else OpenCityColors.TextMain
-                                    )
-                                }
-                                Text(
-                                    text = "$count điểm",
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (isSelected) Color.White.copy(alpha = 0.85f) else OpenCityColors.TextLight
+                    Box(
+                        modifier = Modifier
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFCBD5E1))
+                    )
+                    Text(
+                        text = "Di chuyển bản đồ để điều chỉnh vị trí ngắm chọn",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = OpenCityColors.TextSecondary
+                    )
+                    Button(
+                        onClick = {
+                            val target = mapLibreMapRef?.cameraPosition?.target
+                            if (target != null) {
+                                val pt = FacilityRoutePoint(
+                                    label = if (isOriginPick) "Điểm đi đã chọn" else "Điểm đến đã chọn",
+                                    lat = target.latitude,
+                                    lon = target.longitude,
+                                    subtitle = String.format("%.4f, %.4f", target.latitude, target.longitude)
                                 )
+                                if (isOriginPick) {
+                                    routeOrigin = pt
+                                    routeDest?.let { startGreenRouteTo(it, routeProfile, pt) }
+                                } else {
+                                    startGreenRouteTo(pt)
+                                }
                             }
+                            pickingTarget = null
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = pickAccent),
+                        shape = RoundedCornerShape(26.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Text("CHỌN ĐỊA ĐIỂM", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                }
+            }
+        }
+
+        if (pickingTarget == null) Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            MapEndpointField(
+                label = "Điểm đi",
+                value = if (endpointFocus == "origin") originDraft else routeOrigin.label,
+                placeholder = "Nhập điểm đi",
+                accent = Color(0xFF1F4B7A),
+                pinBackground = Color(0xFFE8EEF4),
+                squareDot = false,
+                onValueChange = { next ->
+                    val cleaned = if (endpointFocus != "origin" && next.startsWith(routeOrigin.label)) {
+                        next.removePrefix(routeOrigin.label)
+                    } else next
+                    endpointFocus = "origin"
+                    originDraft = cleaned
+                },
+                onFocused = {
+                    if (endpointFocus != "origin") {
+                        endpointFocus = "origin"
+                        originDraft = ""
+                    }
+                },
+                onCleared = {
+                    if (endpointFocus == "origin") endpointFocus = null
+                },
+                onPickOnMap = {
+                    focusManager.clearFocus()
+                    endpointFocus = null
+                    pickingTarget = "origin"
+                }
+            )
+            if (endpointFocus == "origin" && originDraft.isNotBlank()) {
+                MapSuggestionList(
+                    items = endpointSuggestions(originDraft, placeCatalog, addressHits),
+                    loading = addressLoading,
+                    onPick = { pt ->
+                        focusManager.clearFocus()
+                        endpointFocus = null
+                        originDraft = ""
+                        routeOrigin = pt
+                        routeDest?.let { startGreenRouteTo(it, routeProfile, pt) }
+                    }
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            MapEndpointField(
+                label = "Điểm đến",
+                value = if (endpointFocus == "dest") destDraft else (routeDest?.label ?: ""),
+                placeholder = "Nhập điểm đến",
+                accent = Color(0xFFC2410C),
+                pinBackground = Color(0xFFFFF1E8),
+                squareDot = true,
+                onValueChange = { next ->
+                    val current = routeDest?.label ?: ""
+                    val cleaned = if (endpointFocus != "dest" && current.isNotEmpty() && next.startsWith(current)) {
+                        next.removePrefix(current)
+                    } else next
+                    endpointFocus = "dest"
+                    destDraft = cleaned
+                },
+                onFocused = {
+                    if (endpointFocus != "dest") {
+                        endpointFocus = "dest"
+                        destDraft = ""
+                    }
+                },
+                onCleared = {
+                    if (endpointFocus == "dest") endpointFocus = null
+                },
+                onPickOnMap = {
+                    focusManager.clearFocus()
+                    endpointFocus = null
+                    pickingTarget = "dest"
+                }
+            )
+            if (endpointFocus == "dest" && destDraft.isNotBlank()) {
+                MapSuggestionList(
+                    items = endpointSuggestions(destDraft, placeCatalog, addressHits),
+                    loading = addressLoading,
+                    onPick = { pt ->
+                        focusManager.clearFocus()
+                        endpointFocus = null
+                        destDraft = ""
+                        startGreenRouteTo(pt)
+                    }
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (currentCategory in setOf(MapCategory.BUS, MapCategory.PARKING, MapCategory.EDUCATION, MapCategory.HEALTHCARE, MapCategory.TOURISM)) {
+                    val radiusLabel = if (selectedRadius >= 25f) "Toàn TP" else "${selectedRadius.toInt()} km"
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable {
+                                selectedRadius = when {
+                                    selectedRadius < 4f -> 5.0f
+                                    selectedRadius < 8f -> 10.0f
+                                    selectedRadius < 20f -> 25.0f
+                                    else -> 3.0f
+                                }
+                            },
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color(0xFFF1F5F9),
+                        border = BorderStroke(0.5.dp, Color(0xFFE2E8F0))
+                    ) {
+                        Text(
+                            text = radiusLabel,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = OpenCityColors.TextMain
+                        )
+                    }
+                }
+                MapCategory.entries.forEach { cat ->
+                    val isSelected = currentCategory == cat
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable {
+                                if (cat != MapCategory.BUS) {
+                                    selectedBusRoute = null
+                                }
+                                currentCategory = cat
+                                selectedPoint = null
+                                isListExpanded = false
+                            },
+                        shape = RoundedCornerShape(20.dp),
+                        color = if (isSelected) Color(0xFF0F172A) else Color.White,
+                        shadowElevation = 2.dp,
+                        border = BorderStroke(0.5.dp, if (isSelected) Color(0xFF0F172A) else Color(0xFFE2E8F0))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = cat.icon,
+                                contentDescription = null,
+                                tint = if (isSelected) Color.White else cat.themeColor,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = cat.title,
+                                fontSize = 12.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) Color.White else OpenCityColors.TextMain,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
@@ -731,181 +1391,60 @@ fun MapScreen(
             Spacer(Modifier.height(6.dp))
 
             when (currentCategory) {
-                MapCategory.ALL -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val repOn = GisLayer.REPORTS in allLayersSelection
-                            FilterPill(
-                                label = "Phản ánh ($reportsCount)",
-                                icon = Icons.Default.Place,
-                                isEnabled = repOn,
-                                activeColor = Color(0xFFEF4444),
-                                onClick = {
-                                    allLayersSelection = if (repOn) allLayersSelection - GisLayer.REPORTS else allLayersSelection + GisLayer.REPORTS
-                                }
-                            )
+                MapCategory.PARKING, MapCategory.EDUCATION, MapCategory.HEALTHCARE, MapCategory.TOURISM -> {}
 
-                            val aqiOn = GisLayer.AQI_SENSORS in allLayersSelection
-                            FilterPill(
-                                label = "Vùng AQI ($aqiSensorsCount)",
-                                icon = Icons.Default.Air,
-                                isEnabled = aqiOn,
-                                activeColor = Color(0xFFD97706),
-                                onClick = {
-                                    allLayersSelection = if (aqiOn) allLayersSelection - GisLayer.AQI_SENSORS else allLayersSelection + GisLayer.AQI_SENSORS
-                                }
-                            )
-
-                            val busOn = GisLayer.BUS_STOPS in allLayersSelection
-                            val busVisibleCount = if (selectedRadius >= 25f) busStopsCount else visiblePoints.count { it.layer == GisLayer.BUS_STOPS }
-                            FilterPill(
-                                label = "Trạm buýt ($busVisibleCount)",
-                                icon = Icons.Default.DirectionsBus,
-                                isEnabled = busOn,
-                                activeColor = Color(0xFF0284C7),
-                                onClick = {
-                                    allLayersSelection = if (busOn) allLayersSelection - GisLayer.BUS_STOPS else allLayersSelection + GisLayer.BUS_STOPS
-                                }
-                            )
+                MapCategory.REPORTS -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(
+                            "all" to "Tất cả ($reportsCount)",
+                            "submitted" to "Mới gửi",
+                            "assigned" to "Đang xử lý",
+                            "resolved" to "Đã hoàn tất",
+                            "alert" to "Cảnh báo"
+                        ).forEach { (stKey, stLabel) ->
+                            val isSel = reportStatusFilter == stKey
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .clickable { reportStatusFilter = stKey },
+                                shape = RoundedCornerShape(20.dp),
+                                color = if (isSel) Color(0xFF0F172A) else Color.White,
+                                border = BorderStroke(0.5.dp, if (isSel) Color(0xFF0F172A) else Color(0xFFE2E8F0)),
+                                shadowElevation = 2.dp
+                            ) {
+                                Text(
+                                    text = stLabel,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSel) Color.White else OpenCityColors.TextMain
+                                )
+                            }
                         }
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 1.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        if (onNavigate != null) {
                             Surface(
-                                color = Color.White.copy(alpha = 0.95f),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .clickable { onNavigate("new-report") },
                                 shape = RoundedCornerShape(20.dp),
-                                shadowElevation = 3.dp,
-                                border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+                                color = Color(0xFF0284C7),
+                                shadowElevation = 2.dp
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Icon(imageVector = Icons.Default.Radar, contentDescription = null, tint = Color(0xFF0284C7), modifier = Modifier.size(13.dp))
-                                    Text(
-                                        text = "${visiblePoints.size} điểm (${if (selectedRadius >= 25f) "Toàn TP" else "${selectedRadius.toInt()} km"})",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = OpenCityColors.TextMain
-                                    )
+                                    Icon(imageVector = Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                                    Text(text = "Gửi phản ánh", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                                 }
-                            }
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                                listOf(3.0f to "3km", 5.0f to "5km", 10.0f to "10km", 25.0f to "Toàn TP").forEach { (r, label) ->
-                                    val isSel = Math.abs(selectedRadius - r) < 0.1f
-                                    Surface(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .clickable { selectedRadius = r },
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = if (isSel) Color(0xFF0284C7) else Color.White.copy(alpha = 0.92f),
-                                        border = BorderStroke(1.dp, if (isSel) Color(0xFF0284C7) else Color(0xFFCBD5E1)),
-                                        shadowElevation = if (isSel) 2.dp else 1.dp
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                            fontSize = 10.5.sp,
-                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSel) Color.White else Color(0xFF475569)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                MapCategory.REPORTS -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            listOf(
-                                "all" to "Tất cả ($reportsCount)",
-                                "submitted" to "Mới gửi",
-                                "assigned" to "Đang xử lý",
-                                "resolved" to "Đã hoàn tất",
-                                "alert" to "🚨 Cảnh báo khẩn"
-                            ).forEach { (stKey, stLabel) ->
-                                val isSel = reportStatusFilter == stKey
-                                Surface(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(20.dp))
-                                        .clickable { reportStatusFilter = stKey },
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = if (isSel) Color(0xFF0284C7) else Color.White.copy(alpha = 0.95f),
-                                    border = BorderStroke(1.dp, if (isSel) Color(0xFF0284C7) else Color(0xFFCBD5E1)),
-                                    shadowElevation = if (isSel) 3.dp else 1.dp
-                                ) {
-                                    Text(
-                                        text = stLabel,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        fontSize = 11.sp,
-                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSel) Color.White else OpenCityColors.TextMain
-                                    )
-                                }
-                            }
-
-                            if (onNavigate != null) {
-                                Surface(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(20.dp))
-                                        .clickable { onNavigate("new-report") },
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = Color(0xFF0284C7),
-                                    shadowElevation = 3.dp
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(imageVector = Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
-                                        Text(text = "Gửi phản ánh", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                    }
-                                }
-                            }
-                        }
-
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFFEFF6FF),
-                            border = BorderStroke(1.dp, Color(0xFFBFDBFE))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(imageVector = Icons.Default.Place, contentDescription = null, tint = Color(0xFF0284C7), modifier = Modifier.size(13.dp))
-                                Text(
-                                    text = "Tiếp nhận & Giám sát phản ánh hiện trường trực tiếp trên bản đồ",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF1E40AF),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
                     }
@@ -1119,7 +1658,7 @@ fun MapScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                text = "⏰ $routeHours • 🎫 $routeFare",
+                                                text = "$routeHours • $routeFare",
                                                 fontSize = 10.sp,
                                                 color = Color(0xFF2563EB),
                                                 fontWeight = FontWeight.Medium
@@ -1170,67 +1709,36 @@ fun MapScreen(
                 }
 
                 MapCategory.AQI -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            listOf(
-                                "all" to "Tất cả ($aqiSensorsCount trạm)",
-                                "good" to "🟢 Tốt (<50)",
-                                "moderate" to "🟡 TB (51-100)",
-                                "unhealthy" to "🟠 Kém (>100)"
-                            ).forEach { (aqiKey, aqiLabel) ->
-                                val isSel = aqiFilterLevel == aqiKey
-                                Surface(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(20.dp))
-                                        .clickable { aqiFilterLevel = aqiKey },
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = if (isSel) Color(0xFFD97706) else Color.White.copy(alpha = 0.95f),
-                                    border = BorderStroke(1.dp, if (isSel) Color(0xFFD97706) else Color(0xFFCBD5E1)),
-                                    shadowElevation = if (isSel) 3.dp else 1.dp
-                                ) {
-                                    Text(
-                                        text = aqiLabel,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                        fontSize = 11.sp,
-                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSel) Color.White else OpenCityColors.TextMain
-                                    )
-                                }
-                            }
-                        }
-
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFFFFFBEB),
-                            border = BorderStroke(1.dp, Color(0xFFFDE68A))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(
+                            "all" to "Tất cả ($aqiSensorsCount)",
+                            "good" to "Tốt (<50)",
+                            "moderate" to "Trung bình (51-100)",
+                            "unhealthy" to "Kém (>100)"
+                        ).forEach { (aqiKey, aqiLabel) ->
+                            val isSel = aqiFilterLevel == aqiKey
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .clickable { aqiFilterLevel = aqiKey },
+                                shape = RoundedCornerShape(20.dp),
+                                color = if (isSel) Color(0xFFD97706) else Color.White,
+                                border = BorderStroke(0.5.dp, if (isSel) Color(0xFFD97706) else Color(0xFFE2E8F0)),
+                                shadowElevation = 2.dp
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Icon(imageVector = Icons.Default.Radar, contentDescription = null, tint = Color(0xFFD97706), modifier = Modifier.size(13.dp))
-                                    Text(
-                                        text = "Vòng vùng bán kính: ~1.8 km (Đang bật)",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF92400E)
-                                    )
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("🟢 Tốt", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFF16A34A))
-                                    Text("🟡 TB", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFCA8A04))
-                                    Text("🟠 Kém", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFEA580C))
-                                    Text("🔴 Xấu", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFDC2626))
-                                }
+                                Text(
+                                    text = aqiLabel,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSel) Color.White else OpenCityColors.TextMain
+                                )
                             }
                         }
                     }
@@ -1238,10 +1746,11 @@ fun MapScreen(
             }
         }
 
-        Column(
+        if (pickingTarget == null) Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 12.dp, bottom = 68.dp),
+                .padding(end = 12.dp, bottom = if (greenComparison != null || selectedPoint != null) 210.dp else 68.dp),
+            horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             FloatingActionMapButton(
@@ -1260,10 +1769,12 @@ fun MapScreen(
             )
             FloatingActionMapButton(
                 icon = Icons.Default.MyLocation,
-                contentDescription = "Trung tâm Hà Nội",
+                contentDescription = "Vị trí của bạn",
                 onClick = {
+                    val target = userCoords?.let { LatLng(it.first, it.second) } ?: LatLng(21.0285, 105.8542)
+                    val zoom = if (userCoords != null) 14.5 else 12.0
                     mapLibreMapRef?.animateCamera(
-                        CameraUpdateFactory.newLatLngZoom(LatLng(21.0285, 105.8542), 12.0),
+                        CameraUpdateFactory.newCameraPosition(pitchedCamera(target, zoom)),
                         400
                     )
                 }
@@ -1275,21 +1786,181 @@ fun MapScreen(
             )
         }
 
-        Box(
+        if (pickingTarget == null) Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
         ) {
-            if (selectedPoint != null) {
+            if (routeLoading || greenComparison != null || routeError != null) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color.White,
+                    shadowElevation = 10.dp,
+                    border = BorderStroke(0.5.dp, Color(0xFFE2E8F0))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = routeDest?.label ?: "Đang tìm đường...",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = OpenCityColors.TextMain,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Từ: ${routeOrigin.label}",
+                                    fontSize = 11.sp,
+                                    color = OpenCityColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                FilterChip(
+                                    selected = routeProfile == "foot",
+                                    onClick = { routeDest?.let { startGreenRouteTo(it, "foot") } },
+                                    label = { Text("Đi bộ", fontSize = 11.sp) }
+                                )
+                                FilterChip(
+                                    selected = routeProfile == "driving",
+                                    onClick = { routeDest?.let { startGreenRouteTo(it, "driving") } },
+                                    label = { Text("Xe cộ", fontSize = 11.sp) }
+                                )
+                                IconButton(
+                                    onClick = {
+                                        routingPanelOpen = false
+                                        greenComparison = null
+                                        routeDest = null
+                                        routeError = null
+                                        showRouteSteps = false
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Đóng", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+
+                        if (routeLoading) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFF059669))
+                                Text("Đang tính lộ trình không khí sạch nhất...", fontSize = 12.sp, color = OpenCityColors.TextSecondary)
+                            }
+                        } else if (routeError != null) {
+                            Text(routeError ?: "", fontSize = 12.sp, color = Color(0xFFDC2626))
+                        } else {
+                            greenComparison?.let { comp ->
+                                val active = if (greenSelectedMode == "green") comp.greenRoute else comp.fastestRoute
+                                val aqiColor = greenAqiColor(active.avgAqi)
+                                if (!comp.isSameRoute) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Surface(
+                                            color = if (greenSelectedMode == "green") Color(0xFFECFDF5) else Color(0xFFF8FAFC),
+                                            shape = RoundedCornerShape(12.dp),
+                                            border = BorderStroke(1.dp, if (greenSelectedMode == "green") Color(0xFF059669) else Color(0xFFE2E8F0)),
+                                            modifier = Modifier.weight(1f).clickable { greenSelectedMode = "green" }
+                                        ) {
+                                            Column(modifier = Modifier.padding(8.dp)) {
+                                                Text("Lộ trình xanh", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF059669))
+                                                Text("AQI TB ${comp.greenRoute.avgAqi.roundToInt()} • ${formatFacilityDistance(comp.greenRoute.distanceMeters / 1000.0)}", fontSize = 11.sp, color = OpenCityColors.TextMain)
+                                            }
+                                        }
+                                        Surface(
+                                            color = if (greenSelectedMode == "fastest") Color(0xFFFFF7ED) else Color(0xFFF8FAFC),
+                                            shape = RoundedCornerShape(12.dp),
+                                            border = BorderStroke(1.dp, if (greenSelectedMode == "fastest") Color(0xFFF97316) else Color(0xFFE2E8F0)),
+                                            modifier = Modifier.weight(1f).clickable { greenSelectedMode = "fastest" }
+                                        ) {
+                                            Column(modifier = Modifier.padding(8.dp)) {
+                                                Text("Tuyến ngắn nhất", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFC2410C))
+                                                Text("AQI TB ${comp.fastestRoute.avgAqi.roundToInt()} • ${formatFacilityDistance(comp.fastestRoute.distanceMeters / 1000.0)}", fontSize = 11.sp, color = OpenCityColors.TextMain)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Surface(color = aqiColor, shape = RoundedCornerShape(6.dp)) {
+                                            Text(
+                                                text = "AQI ${active.avgAqi.roundToInt()} (${greenAqiLabel(active.avgAqi)})",
+                                                color = Color.White,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = "${formatFacilityDistance(active.distanceMeters / 1000.0)} • ${formatDurationMin(active.durationSeconds)}",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = OpenCityColors.TextMain
+                                        )
+                                    }
+                                    TextButton(onClick = { showRouteSteps = !showRouteSteps }) {
+                                        Text(if (showRouteSteps) "Ẩn bước" else "Chỉ dẫn", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+
+                                if (showRouteSteps && active.steps.isNotEmpty()) {
+                                    HorizontalDivider()
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 130.dp)
+                                            .verticalScroll(rememberScrollState()),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        active.steps.forEachIndexed { idx, step ->
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text("${idx + 1}. ${step.instruction}", fontSize = 11.sp, color = OpenCityColors.TextMain, modifier = Modifier.weight(1f))
+                                                Text("${step.distanceMeters.roundToInt()} m", fontSize = 11.sp, color = OpenCityColors.TextSecondary)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (selectedPoint != null) {
                 GisInteractiveDetailCard(
                     point = selectedPoint!!,
                     onClose = { selectedPoint = null },
+                    onDirections = {
+                        val pt = selectedPoint ?: return@GisInteractiveDetailCard
+                        startGreenRouteTo(FacilityRoutePoint(pt.title, pt.lat, pt.lon, pt.address))
+                    },
                     onNavigateDetail = {
                         val pt = selectedPoint ?: return@GisInteractiveDetailCard
                         when (pt.layer) {
                             GisLayer.REPORTS -> onDetail(if (pt.isAlert) "bulletin" else "report", pt.id)
                             GisLayer.BUS_STOPS -> onNavigate?.invoke("find-bus")
                             GisLayer.AQI_SENSORS -> onNavigate?.invoke("air-quality")
+                            GisLayer.PARKING -> onNavigate?.invoke("parking")
+                            GisLayer.EDUCATION -> onNavigate?.invoke("education")
+                            GisLayer.HEALTHCARE -> onNavigate?.invoke("healthcare")
+                            GisLayer.TOURISM -> onNavigate?.invoke("tourism")
                         }
                     },
                     onSelectBusRoute = { routeCode ->
@@ -1313,7 +1984,7 @@ fun MapScreen(
                         selectedPoint = pt
                         isListExpanded = false
                         mapLibreMapRef?.animateCamera(
-                            CameraUpdateFactory.newLatLngZoom(LatLng(pt.lat, pt.lon), 14.5),
+                            CameraUpdateFactory.newCameraPosition(pitchedCamera(LatLng(pt.lat, pt.lon), 14.5)),
                             350
                         )
                     },
@@ -1351,6 +2022,28 @@ fun MapScreen(
             }
         }
 
+        pickerTarget?.let { target ->
+            GreenRoutePlacePickerDialog(
+                api = api,
+                title = if (target == "origin") "Chọn Điểm đi" else "Chọn Điểm đến",
+                userCoords = userCoords ?: (21.0285 to 105.8542),
+                onDismiss = { pickerTarget = null },
+                onPickOnMap = {
+                    pickerTarget = null
+                    pickingTarget = target
+                },
+                onSelect = { pt ->
+                    pickerTarget = null
+                    if (target == "origin") {
+                        routeOrigin = pt
+                        routeDest?.let { startGreenRouteTo(it, routeProfile, pt) }
+                    } else {
+                        startGreenRouteTo(pt)
+                    }
+                }
+            )
+        }
+
         if (showRouteDetailModal) {
             val activeRouteInfo = HANOI_BUS_ROUTES.firstOrNull { it.code == selectedBusRoute }
             BusRouteDetailModal(
@@ -1363,7 +2056,7 @@ fun MapScreen(
                 onSelectStop = { stopLat, stopLon, stopName ->
                     showRouteDetailModal = false
                     mapLibreMapRef?.animateCamera(
-                        CameraUpdateFactory.newLatLngZoom(LatLng(stopLat, stopLon), 15.5),
+                        CameraUpdateFactory.newCameraPosition(pitchedCamera(LatLng(stopLat, stopLon), 15.5)),
                         400
                     )
                     val foundStop = visiblePoints.find { it.title == stopName || (Math.abs(it.lat - stopLat) < 0.001 && Math.abs(it.lon - stopLon) < 0.001) }
@@ -1769,6 +2462,7 @@ private fun FloatingActionMapButton(
 private fun GisInteractiveDetailCard(
     point: GisMapPoint,
     onClose: () -> Unit,
+    onDirections: () -> Unit,
     onNavigateDetail: () -> Unit,
     onSelectBusRoute: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -1900,21 +2594,31 @@ private fun GisInteractiveDetailCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(text = "⏱️ Tiến độ xử lý SLA:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = OpenCityColors.TextMain)
+                            Text(text = "Tiến độ xử lý:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = OpenCityColors.TextMain)
                             Text(text = "Trong hạn giải quyết (Dưới 24h)", fontSize = 10.sp, color = Color(0xFF16A34A), fontWeight = FontWeight.Bold)
                         }
                     }
 
                     Spacer(Modifier.height(10.dp))
-                    Button(
-                        onClick = onNavigateDetail,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = OpenCityColors.BrandAzure),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(text = "Xem chi tiết hồ sơ phản ánh", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.width(6.dp))
-                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = onDirections,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669)),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(imageVector = Icons.Default.Directions, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(text = "Chỉ đường", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = onNavigateDetail,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, OpenCityColors.BrandAzure)
+                        ) {
+                            Text(text = "Chi tiết", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = OpenCityColors.BrandAzure)
+                        }
                     }
                 }
 
@@ -1971,7 +2675,7 @@ private fun GisInteractiveDetailCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(text = "🏛️ Tiện ích trạm:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = OpenCityColors.TextMain)
+                            Text(text = "Tiện ích trạm:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = OpenCityColors.TextMain)
                             Text(text = "Nhà chờ có mái che • Bảng LED thời gian thực", fontSize = 10.sp, color = OpenCityColors.TextSecondary)
                         }
                     }
@@ -1981,37 +2685,74 @@ private fun GisInteractiveDetailCard(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Button(
+                            onClick = onDirections,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669)),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(imageVector = Icons.Default.Directions, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(text = "Chỉ đường", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
                         val firstR = point.routes.firstOrNull()
                         if (firstR != null) {
-                            Button(
+                            OutlinedButton(
                                 onClick = { onSelectBusRoute(firstR) },
-                                modifier = Modifier.weight(1.2f),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
-                                shape = RoundedCornerShape(10.dp)
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, Color(0xFF0284C7))
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(imageVector = Icons.Default.DirectionsBus, contentDescription = null, modifier = Modifier.size(14.dp))
-                                    Text(text = "Lộ trình Tuyến $firstR", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                                }
+                                Text(text = "Tuyến $firstR", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0284C7))
                             }
+                        } else {
+                            OutlinedButton(
+                                onClick = onNavigateDetail,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, Color(0xFF0284C7))
+                            ) {
+                                Text(text = "Mạng lưới Bus", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0284C7))
+                            }
+                        }
+                    }
+                }
+
+                GisLayer.PARKING, GisLayer.EDUCATION, GisLayer.HEALTHCARE, GisLayer.TOURISM -> {
+                    if (point.subtitle.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = point.subtitle,
+                            fontSize = 12.sp,
+                            color = OpenCityColors.TextSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = onDirections,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669))
+                        ) {
+                            Icon(imageVector = Icons.Default.Directions, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(text = "Chỉ đường", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
                         OutlinedButton(
                             onClick = onNavigateDetail,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, Color(0xFF16A34A)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF16A34A))
+                            border = BorderStroke(1.dp, point.layer.activeColor)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(imageVector = Icons.Default.AltRoute, contentDescription = null, modifier = Modifier.size(14.dp))
-                                Text(text = "Mạng lưới Bus", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                            }
+                            Text(
+                                text = "Chi tiết",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = point.layer.activeColor
+                            )
                         }
                     }
                 }
@@ -2075,21 +2816,31 @@ private fun GisInteractiveDetailCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(text = "💡 Khuyến cáo:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB45309))
+                            Text(text = "Khuyến cáo:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB45309))
                             Text(text = adviceText, fontSize = 10.sp, color = Color(0xFF92400E), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
 
                     Spacer(Modifier.height(10.dp))
-                    Button(
-                        onClick = onNavigateDetail,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(text = "Xem dự báo AQI & Phân tích chi tiết", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.width(6.dp))
-                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = onDirections,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669)),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(imageVector = Icons.Default.Directions, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(text = "Chỉ đường", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = onNavigateDetail,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, Color(0xFFD97706))
+                        ) {
+                            Text(text = "Phân tích AQI", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD97706))
+                        }
                     }
                 }
             }
@@ -2158,10 +2909,13 @@ private fun GisContextualDrawer(
                             .background(category.themeColor)
                     )
                     val label = when (category) {
-                        MapCategory.ALL -> "$totalVisible điểm trên bản đồ đa tầng"
-                        MapCategory.REPORTS -> "$totalVisible phản ánh hiện trường & cảnh báo"
-                        MapCategory.BUS -> "$totalVisible trạm đón/trả xe buýt trên mạng lưới"
-                        MapCategory.AQI -> "$totalVisible vùng quan trắc chất lượng không khí"
+                        MapCategory.REPORTS -> "$totalVisible phản ánh & cảnh báo"
+                        MapCategory.BUS -> "$totalVisible trạm xe buýt"
+                        MapCategory.AQI -> "$totalVisible trạm quan trắc không khí"
+                        MapCategory.PARKING -> "$totalVisible điểm đỗ xe"
+                        MapCategory.EDUCATION -> "$totalVisible trường học"
+                        MapCategory.HEALTHCARE -> "$totalVisible cơ sở y tế"
+                        MapCategory.TOURISM -> "$totalVisible điểm du lịch"
                     }
                     Text(
                         text = label,
@@ -2176,7 +2930,7 @@ private fun GisContextualDrawer(
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = if (isExpanded) "Thu gọn" else "Xem danh sách",
+                        text = if (isExpanded) "Thu gọn" else "Danh sách",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = category.themeColor
@@ -2193,47 +2947,8 @@ private fun GisContextualDrawer(
             if (isExpanded) {
                 Spacer(Modifier.height(8.dp))
 
-                if (category == MapCategory.ALL) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(
-                            "all" to "Tất cả ($totalVisible)",
-                            "reports" to "Phản ánh",
-                            "bus_stops" to "Trạm buýt",
-                            "aqi_sensors" to "Vùng AQI"
-                        ).forEach { (key, tabTitle) ->
-                            val isSel = currentTab == key
-                            Surface(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onTabChange(key) },
-                                color = if (isSel) category.themeColor else Color(0xFFF1F5F9),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text(
-                                    text = tabTitle,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSel) Color.White else OpenCityColors.TextSecondary
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                }
-
                 val filteredList = remember(points, currentTab, category) {
-                    val list = if (category == MapCategory.ALL) {
-                        if (currentTab == "all") points else points.filter { it.layer.key == currentTab }
-                    } else {
-                        points
-                    }
-                    list.take(150)
+                    points.take(150)
                 }
 
                 LazyColumn(
@@ -2262,6 +2977,17 @@ private fun GisContextualDrawer(
                     }
                     MapCategory.AQI -> {
                         Spacer(Modifier.height(6.dp))
+                        Button(
+                            onClick = { onActionNavigate?.invoke("green-route") },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669))
+                        ) {
+                            Icon(imageVector = Icons.Default.Eco, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(text = "Tìm lộ trình xanh (tránh vùng AQI xấu)", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        }
+                        Spacer(Modifier.height(4.dp))
                         OutlinedButton(
                             onClick = { onActionNavigate?.invoke("air-quality") },
                             modifier = Modifier.fillMaxWidth(),
@@ -2286,7 +3012,58 @@ private fun GisContextualDrawer(
                             Text(text = "Tạo phản ánh hiện trường mới tại đây", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0284C7))
                         }
                     }
-                    MapCategory.ALL -> {}
+                    MapCategory.PARKING -> {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = { onActionNavigate?.invoke("parking") },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFF0284C7))
+                        ) {
+                            Icon(imageVector = Icons.Default.LocalParking, contentDescription = null, tint = Color(0xFF0284C7), modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(text = "Mở danh sách bãi đỗ xe", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0284C7))
+                        }
+                    }
+                    MapCategory.EDUCATION -> {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = { onActionNavigate?.invoke("education") },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFF4F46E5))
+                        ) {
+                            Icon(imageVector = Icons.Default.School, contentDescription = null, tint = Color(0xFF4F46E5), modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(text = "Mở danh sách trường học", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF4F46E5))
+                        }
+                    }
+                    MapCategory.HEALTHCARE -> {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = { onActionNavigate?.invoke("healthcare") },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFFE11D48))
+                        ) {
+                            Icon(imageVector = Icons.Default.LocalHospital, contentDescription = null, tint = Color(0xFFE11D48), modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(text = "Mở danh sách cơ sở y tế", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE11D48))
+                        }
+                    }
+                    MapCategory.TOURISM -> {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = { onActionNavigate?.invoke("tourism") },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFFBE123C))
+                        ) {
+                            Icon(imageVector = Icons.Default.Attractions, contentDescription = null, tint = Color(0xFFBE123C), modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(text = "Mở cẩm nang du lịch", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFBE123C))
+                        }
+                    }
                 }
             }
         }
@@ -2590,9 +3367,15 @@ private fun clusterGisPoints(points: List<GisMapPoint>, zoom: Double): List<GisC
 private fun GisMapLibreView(
     points: List<GisMapPoint>,
     selectedPoint: GisMapPoint?,
+    userCoords: Pair<Double, Double>? = null,
     showAqiZones: Boolean,
     routeCoordinates: List<LatLng> = emptyList(),
     routeColorHex: String = "#16A34A",
+    greenComparison: GreenRouteComparison? = null,
+    greenSelectedMode: String = "green",
+    routeOrigin: FacilityRoutePoint? = null,
+    routeDest: FacilityRoutePoint? = null,
+    isPicking: Boolean = false,
     onMapReady: (MapLibreMap) -> Unit,
     onMarkerClick: (GisMapPoint) -> Unit,
     onCameraMoved: ((Double, Double, Double) -> Unit)? = null,
@@ -2660,11 +3443,9 @@ private fun GisMapLibreView(
                 onMapReady(map)
 
                 map.setStyle(Style.Builder().fromUri(MAP_STYLE_POSITRON)) { style ->
-                    map.cameraPosition = CameraPosition.Builder()
-                        .target(LatLng(21.0285, 105.8542))
-                        .zoom(12.0)
-                        .build()
-                    currentZoom = 12.0
+                    addOpenCity3dBuildings(style)
+                    map.cameraPosition = pitchedCamera(LatLng(21.0285, 105.8542), 14.4)
+                    currentZoom = 14.4
 
                     // Cấu hình Lớp Vùng AQI GeoJSON chuẩn như AirQualityScreen (Đường nét đứt, độ mờ 0.13)
                     val aqiSource = GeoJsonSource("aqi-zones", "{\"type\":\"FeatureCollection\",\"features\":[]}")
@@ -2713,6 +3494,46 @@ private fun GisMapLibreView(
                     }
                     style.addLayer(busRouteLayer)
 
+                    val emptyFc = "{\"type\":\"FeatureCollection\",\"features\":[]}"
+                    style.addSource(GeoJsonSource("green-fastest-source", emptyFc))
+                    style.addLayer(
+                        LineLayer("green-fastest-line", "green-fastest-source").apply {
+                            setProperties(
+                                PropertyFactory.lineColor(android.graphics.Color.parseColor("#94A3B8")),
+                                PropertyFactory.lineWidth(4.5f),
+                                PropertyFactory.lineDasharray(arrayOf(2.0f, 1.5f)),
+                                PropertyFactory.lineCap(Property.LINE_CAP_ROUND)
+                            )
+                        }
+                    )
+
+                    style.addSource(GeoJsonSource("green-active-source", emptyFc))
+                    style.addLayer(
+                        LineLayer("green-active-casing", "green-active-source").apply {
+                            setProperties(
+                                PropertyFactory.lineColor(android.graphics.Color.WHITE),
+                                PropertyFactory.lineWidth(9.0f),
+                                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+                            )
+                        }
+                    )
+                    style.addLayer(
+                        LineLayer("green-active-line", "green-active-source").apply {
+                            setProperties(
+                                PropertyFactory.lineColor(
+                                    Expression.coalesce(
+                                        Expression.get("color"),
+                                        Expression.literal("#059669")
+                                    )
+                                ),
+                                PropertyFactory.lineWidth(5.5f),
+                                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+                            )
+                        }
+                    )
+
                     updateAqiZonesLayer(style)
                     updateBusRouteLayer(style)
 
@@ -2737,9 +3558,8 @@ private fun GisMapLibreView(
                     } else if (cluster != null && !cluster.isSingle) {
                         val nextZoom = (map.cameraPosition.zoom + 2.3).coerceAtMost(16.5)
                         map.animateCamera(
-                            CameraUpdateFactory.newLatLngZoom(
-                                LatLng(cluster.centerLat, cluster.centerLon),
-                                nextZoom
+                            CameraUpdateFactory.newCameraPosition(
+                                pitchedCamera(LatLng(cluster.centerLat, cluster.centerLon), nextZoom)
                             ),
                             350
                         )
@@ -2818,8 +3638,18 @@ private fun GisMapLibreView(
         }
     }
 
-    LaunchedEffect(visibleClusters, mapLibreMap, routeCoordinates, routeColorHex) {
+    LaunchedEffect(visibleClusters, mapLibreMap, routeCoordinates, routeColorHex, userCoords, greenComparison, greenSelectedMode, routeOrigin, routeDest, isPicking) {
         val map = mapLibreMap ?: return@LaunchedEffect
+        val emptyFc = "{\"type\":\"FeatureCollection\",\"features\":[]}"
+        val activeGreen = if (isPicking) null else if (greenSelectedMode == "green") greenComparison?.greenRoute else greenComparison?.fastestRoute
+        val altGreen = if (!isPicking && greenComparison != null && !greenComparison.isSameRoute) {
+            if (greenSelectedMode == "green") greenComparison.fastestRoute else greenComparison.greenRoute
+        } else null
+
+        map.getStyle { style ->
+            style.getSourceAs<GeoJsonSource>("green-fastest-source")?.setGeoJson(altGreen?.lineGeoJson ?: emptyFc)
+            style.getSourceAs<GeoJsonSource>("green-active-source")?.setGeoJson(activeGreen?.segmentedGeoJson ?: emptyFc)
+        }
 
         map.clear()
         markerPointMap.clear()
@@ -2848,6 +3678,57 @@ private fun GisMapLibreView(
 
         val iconFactory = IconFactory.getInstance(context)
 
+        if (isPicking) {
+            routeOrigin?.let { o ->
+                if (o.label != "Vị trí của bạn") {
+                    map.addMarker(
+                        MarkerOptions()
+                            .position(LatLng(o.lat, o.lon))
+                            .title(o.label)
+                            .icon(iconFactory.fromBitmap(createFacilityBadgeBitmap(context, "ĐI", "#059669", 30)))
+                    )
+                }
+            }
+            routeDest?.let { d ->
+                map.addMarker(
+                    MarkerOptions()
+                        .position(LatLng(d.lat, d.lon))
+                        .title(d.label)
+                        .icon(iconFactory.fromBitmap(createFacilityBadgeBitmap(context, "ĐẾN", "#E11D48", 30)))
+                )
+            }
+            return@LaunchedEffect
+        }
+
+        userCoords?.let { (uLat, uLon) ->
+            map.addMarker(
+                MarkerOptions()
+                    .position(LatLng(uLat, uLon))
+                    .title("Vị trí của bạn")
+                    .icon(iconFactory.fromBitmap(createFacilityUserDot(context)))
+            )
+        }
+
+        if (greenComparison != null && routeDest != null) {
+            routeOrigin?.let { o ->
+                if (o.label != "Vị trí của bạn") {
+                    map.addMarker(
+                        MarkerOptions()
+                            .position(LatLng(o.lat, o.lon))
+                            .title(o.label)
+                            .icon(iconFactory.fromBitmap(createFacilityBadgeBitmap(context, "ĐI", "#059669", 30)))
+                    )
+                }
+            }
+            map.addMarker(
+                MarkerOptions()
+                    .position(LatLng(routeDest.lat, routeDest.lon))
+                    .title(routeDest.label)
+                    .icon(iconFactory.fromBitmap(createFacilityBadgeBitmap(context, "ĐẾN", "#E11D48", 32)))
+            )
+            return@LaunchedEffect
+        }
+
         visibleClusters.forEach { cluster ->
             val iconBitmap = if (cluster.isSingle) {
                 val pt = cluster.singlePoint
@@ -2859,6 +3740,10 @@ private fun GisMapLibreView(
                         createBusMarkerBitmap(context, isOrigin = isOrigin, isDestination = isDest)
                     }
                     GisLayer.AQI_SENSORS -> createAqiMarkerBitmap(context, pt.aqiValue)
+                    GisLayer.PARKING -> createFacilityBadgeBitmap(context, "P", "#0284C7", 24)
+                    GisLayer.EDUCATION -> createFacilityBadgeBitmap(context, "TH", "#4F46E5", 24)
+                    GisLayer.HEALTHCARE -> createFacilityBadgeBitmap(context, "+", "#E11D48", 24)
+                    GisLayer.TOURISM -> createFacilityBadgeBitmap(context, "DL", "#BE123C", 24)
                 }
             } else {
                 createClusterMarkerBitmap(context, cluster.count, cluster.layer, cluster.hasAlert)
@@ -2884,10 +3769,36 @@ private fun GisMapLibreView(
         }
     }
 
+    LaunchedEffect(
+        mapLibreMap,
+        greenComparison?.greenRoute?.id,
+        greenComparison?.fastestRoute?.id,
+        greenSelectedMode,
+        routeDest?.lat,
+        routeDest?.lon,
+        isPicking
+    ) {
+        val map = mapLibreMap ?: return@LaunchedEffect
+        val comparison = greenComparison
+        val dest = routeDest
+        val origin = routeOrigin
+        if (isPicking || comparison == null || dest == null || origin == null) {
+            map.setPadding(0, 0, 0, 0)
+            return@LaunchedEffect
+        }
+        val active = if (greenSelectedMode == "green") comparison.greenRoute else comparison.fastestRoute
+        val density = context.resources.displayMetrics.density
+        map.fitRouteBetween(
+            routeFitPoints(active.coords, LatLng(origin.lat, origin.lon), LatLng(dest.lat, dest.lon)),
+            topPx = (168 * density).toInt(),
+            bottomPx = (248 * density).toInt()
+        )
+    }
+
     LaunchedEffect(selectedPoint) {
         val map = mapLibreMap ?: return@LaunchedEffect
         selectedPoint?.let { pt ->
-            map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(pt.lat, pt.lon), 14.5), 350)
+            map.animateCamera(CameraUpdateFactory.newCameraPosition(pitchedCamera(LatLng(pt.lat, pt.lon), 14.5)), 350)
         }
     }
 }
@@ -3086,6 +3997,10 @@ private fun createClusterMarkerBitmap(
                 else -> 0xFF1E40AF.toInt()
             }
         }
+        layer == GisLayer.PARKING -> 0xFF0284C7.toInt()
+        layer == GisLayer.EDUCATION -> 0xFF4F46E5.toInt()
+        layer == GisLayer.HEALTHCARE -> 0xFFE11D48.toInt()
+        layer == GisLayer.TOURISM -> 0xFFBE123C.toInt()
         layer == GisLayer.AQI_SENSORS -> {
             when {
                 count < 15 -> 0xFFF59E0B.toInt()
@@ -3125,6 +4040,29 @@ private fun createClusterMarkerBitmap(
     canvas.drawText(count.toString(), center, textY, textPaint)
 
     return bitmap
+}
+
+private fun JSONObject.asUrbanPlacePoint(layer: GisLayer, fallbackSubtitle: String): GisMapPoint? {
+    val id = optString("id", optString("code", ""))
+    if (id.isBlank()) return null
+    val lat = optDouble("lat", Double.NaN).takeIf { !it.isNaN() }
+        ?: optDouble("latitude", Double.NaN).takeIf { !it.isNaN() } ?: return null
+    val lon = optDouble("lon", Double.NaN).takeIf { !it.isNaN() }
+        ?: optDouble("lng", Double.NaN).takeIf { !it.isNaN() }
+        ?: optDouble("longitude", Double.NaN).takeIf { !it.isNaN() } ?: return null
+    val title = optString("name", fallbackSubtitle).ifBlank { fallbackSubtitle }
+    val addr = optString("address", optString("district", "Hà Nội"))
+    val desc = optString("description", optString("category", fallbackSubtitle)).ifBlank { fallbackSubtitle }
+    return GisMapPoint(
+        id = "${layer.key}-$id",
+        layer = layer,
+        title = title,
+        subtitle = desc,
+        lat = lat,
+        lon = lon,
+        address = addr,
+        category = layer.title
+    )
 }
 
 private fun JSONObject.asReportPoint(): GisMapPoint? {

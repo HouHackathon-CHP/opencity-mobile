@@ -33,12 +33,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -382,7 +384,7 @@ fun TourismScreen(
             }
         }
 
-        if (showRoutePlanner) {
+        if (showRoutePlanner && pickingMapTarget == null) {
             FacilityRoutePlannerCard(
                 origin = routeOrigin,
                 destination = routeDest,
@@ -397,7 +399,7 @@ fun TourismScreen(
             )
         }
 
-        if (!(viewMode == "map" && showRoutePlanner)) {
+        if (!(viewMode == "map" && showRoutePlanner) && pickingMapTarget == null) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -522,7 +524,8 @@ fun TourismScreen(
                     pickingMapTarget = null
                 },
                 onRouteTo = { startRouteToDestination(it) },
-                onSelect = { openDetail(it) }
+                onSelect = { openDetail(it) },
+                onCancelPicking = { pickingMapTarget = null }
             )
         }
     }
@@ -649,7 +652,8 @@ private fun TourismMapView(
     pickingMapTarget: String?,
     onMapPick: (LatLng) -> Unit,
     onRouteTo: (JSONObject) -> Unit,
-    onSelect: (JSONObject) -> Unit
+    onSelect: (JSONObject) -> Unit,
+    onCancelPicking: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -841,29 +845,177 @@ private fun TourismMapView(
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
 
         if (pickingMapTarget != null) {
-            Surface(
-                color = OpenCityColors.BrandAzure,
-                shape = RoundedCornerShape(20.dp),
-                shadowElevation = 6.dp,
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
+            val isOriginPick = pickingMapTarget == "origin"
+            val pickAccent = if (isOriginPick) Color(0xFF10B981) else Color(0xFF2563EB)
+
+            // Top floating navigation bar: Back button + status pill + MyLocation
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Surface(
+                    color = OpenCityColors.CardBg,
+                    shape = CircleShape,
+                    shadowElevation = 6.dp
                 ) {
-                    Icon(Icons.Default.TouchApp, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                    Text(
-                        text = if (pickingMapTarget == "origin") "Chạm lên bản đồ để chọn ĐIỂM ĐẦU" else "Chạm lên bản đồ để chọn ĐIỂM ĐẾN",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
+                    IconButton(
+                        onClick = { onCancelPicking?.invoke() },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Quay lại",
+                            tint = OpenCityColors.TextMain
+                        )
+                    }
+                }
+
+                Surface(
+                    color = OpenCityColors.CardBg.copy(alpha = 0.96f),
+                    shape = RoundedCornerShape(20.dp),
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(1.dp, pickAccent.copy(alpha = 0.3f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(pickAccent)
+                        )
+                        Text(
+                            text = if (isOriginPick) "Kéo bản đồ chọn Điểm đầu" else "Kéo bản đồ chọn Điểm đến",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = OpenCityColors.TextMain
+                        )
+                    }
+                }
+
+                Surface(
+                    color = OpenCityColors.CardBg,
+                    shape = CircleShape,
+                    shadowElevation = 6.dp
+                ) {
+                    IconButton(
+                        onClick = {
+                            mapLibreMap?.animateCamera(
+                                CameraUpdateFactory.newLatLngZoom(
+                                    LatLng(userCoords.first, userCoords.second),
+                                    15.5
+                                ),
+                                450
+                            )
+                        },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MyLocation,
+                            contentDescription = "Vị trí của tôi",
+                            tint = OpenCityColors.BrandAzure
+                        )
+                    }
+                }
+            }
+
+            // Center crosshair target pin (BusMap style)
+            Box(
+                modifier = Modifier.align(Alignment.Center),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(pickAccent.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.GpsFixed,
+                        contentDescription = null,
+                        tint = pickAccent,
+                        modifier = Modifier.size(30.dp)
                     )
+                }
+            }
+
+            // Bottom floating BusMap-style sheet panel
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                color = OpenCityColors.CardBg,
+                shape = RoundedCornerShape(24.dp),
+                shadowElevation = 10.dp,
+                border = BorderStroke(1.dp, OpenCityColors.BorderColor)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(OpenCityColors.TextMuted.copy(alpha = 0.35f))
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Place,
+                            contentDescription = null,
+                            tint = pickAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Di chuyển bản đồ để điều chỉnh vị trí ngắm chọn",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = OpenCityColors.TextSecondary
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            val target = mapLibreMap?.cameraPosition?.target
+                            if (target != null) {
+                                onMapPick(target)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = pickAccent),
+                        shape = RoundedCornerShape(26.dp),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                    ) {
+                        Text(
+                            text = "CHỌN ĐỊA ĐIỂM",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            letterSpacing = 0.6.sp
+                        )
+                    }
                 }
             }
         }
 
-        Column(
+        if (pickingMapTarget == null) Column(
             modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {

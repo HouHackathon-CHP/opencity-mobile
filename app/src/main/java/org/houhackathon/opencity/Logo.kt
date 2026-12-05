@@ -128,24 +128,24 @@ fun OpenCityLogo(
                     text = "Open",
                     color = mainColor,
                     fontSize = (size.value * 0.52f).sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.5).sp
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.3).sp
                 )
                 Text(
                     text = "City",
                     color = OpenCityColors.BrandAzure,
                     fontSize = (size.value * 0.52f).sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.SemiBold,
                     letterSpacing = (-0.5).sp
                 )
             }
             if (showSubtitle) {
                 Text(
-                    text = "CỔNG ĐÔ THỊ SỐ",
+                    text = "Cổng đô thị số",
                     color = subColor,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.sp
                 )
             }
         }

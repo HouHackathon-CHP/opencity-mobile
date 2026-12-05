@@ -240,7 +240,8 @@ private fun aqiQuickAdvice(aqi: Int): Pair<String, List<String>> = when {
 @Composable
 fun AirQualityScreen(
     api: ApiClient,
-    revision: Int
+    revision: Int,
+    onOpenGreenRoute: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -523,6 +524,50 @@ fun AirQualityScreen(
                     selectedZone = selectedZone,
                     onSelectZone = { selectedZone = it }
                 )
+
+                Surface(
+                    color = Color(0xFFECFDF5),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenGreenRoute() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF059669)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Eco, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Lộ trình xanh (Tránh vùng ô nhiễm)",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF065F46)
+                            )
+                            Text(
+                                text = "Tìm đường ưu tiên không khí sạch theo AQI thời gian thực",
+                                fontSize = 11.sp,
+                                color = Color(0xFF047857)
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            tint = Color(0xFF059669),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
 
                 heroStation?.takeIf { it.objOrNull("latest_reading") != null }?.let { st ->
                     HeroZoneAirCard(

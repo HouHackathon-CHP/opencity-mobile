@@ -710,9 +710,11 @@ fun HomeScreen(
 
         Surface(
 
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(12.dp),
 
-            shadowElevation = 4.dp,
+            shadowElevation = 0.dp,
+
+            border = BorderStroke(1.dp, OpenCityColors.BorderColor),
 
             modifier = Modifier.fillMaxWidth()
 
@@ -722,17 +724,9 @@ fun HomeScreen(
 
                 modifier = Modifier
 
-                    .background(
+                    .background(Color.White)
 
-                        Brush.linearGradient(
-
-                            listOf(OpenCityColors.BrandNavyDark, Color(0xFF1E293B))
-
-                        )
-
-                    )
-
-                    .padding(20.dp)
+                    .padding(16.dp)
 
             ) {
 
@@ -750,9 +744,9 @@ fun HomeScreen(
 
                         Surface(
 
-                            color = Color(0x3310B981),
+                            color = OpenCityColors.SurfaceBg,
 
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(8.dp)
 
                         ) {
 
@@ -780,13 +774,13 @@ fun HomeScreen(
 
                                 Text(
 
-                                    text = "Đô thị số trực tuyến",
+                                    text = "Hà Nội",
 
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
 
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.Medium,
 
-                                    color = Color(0xFF6EE7B7)
+                                    color = OpenCityColors.TextSecondary
 
                                 )
 
@@ -798,13 +792,13 @@ fun HomeScreen(
 
                         Text(
 
-                            text = "OpenCity Demo",
+                            text = "Hôm nay",
 
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
 
                             fontWeight = FontWeight.Medium,
 
-                            color = Color(0xFF94A3B8)
+                            color = OpenCityColors.TextMuted
 
                         )
 
@@ -818,15 +812,27 @@ fun HomeScreen(
 
                     Text(
 
-                        text = "Cùng chung tay xây dựng\nđô thị văn minh & hiện đại",
+                        text = "Bạn cần làm gì?",
 
-                        fontSize = 18.sp,
+                        fontSize = 22.sp,
 
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.SemiBold,
 
-                        color = Color.White,
+                        color = OpenCityColors.TextMain,
 
-                        lineHeight = 24.sp
+                        lineHeight = 28.sp
+
+                    )
+
+                    Text(
+
+                        text = "Gửi phản ánh, xem bản đồ và dịch vụ của thành phố.",
+
+                        fontSize = 13.sp,
+
+                        color = OpenCityColors.TextSecondary,
+
+                        modifier = Modifier.padding(top = 4.dp)
 
                     )
 
@@ -866,7 +872,7 @@ fun HomeScreen(
 
                                 Icon(imageVector = Icons.Default.AddLocationAlt, contentDescription = null, modifier = Modifier.size(16.dp))
 
-                                Text(text = "+ Gửi phản ánh", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(text = "Gửi phản ánh", fontWeight = FontWeight.Medium, fontSize = 13.sp)
 
                             }
 
@@ -880,9 +886,9 @@ fun HomeScreen(
 
                             shape = RoundedCornerShape(12.dp),
 
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.7f)),
+                            border = BorderStroke(1.dp, OpenCityColors.BorderColor),
 
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = OpenCityColors.TextMain)
 
                         ) {
 
@@ -894,9 +900,9 @@ fun HomeScreen(
 
                             ) {
 
-                                Icon(imageVector = Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                                Icon(imageVector = Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp), tint = OpenCityColors.TextMain)
 
-                                Text(text = "Bản đồ số", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(text = "Bản đồ", fontWeight = FontWeight.Medium, fontSize = 13.sp)
 
                             }
 
@@ -920,11 +926,11 @@ fun HomeScreen(
 
         Text(
 
-            text = "Dịch vụ trực tuyến",
+            text = "Dịch vụ",
 
             style = MaterialTheme.typography.titleMedium,
 
-            fontWeight = FontWeight.ExtraBold,
+            fontWeight = FontWeight.SemiBold,
 
             color = OpenCityColors.TextMain
 
@@ -1172,6 +1178,25 @@ fun HomeScreen(
             )
         }
 
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ShortcutTile(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Default.Eco,
+                iconColor = Color(0xFF059669),
+                iconBg = Color(0xFFECFDF5),
+                label = "Lộ trình xanh",
+                badgeText = "AQI",
+                badgeColor = Color(0xFF059669),
+                onClick = { onNavigate("green-route") }
+            )
+            Spacer(Modifier.weight(2f))
+        }
+
 
 
         error?.let {
@@ -1380,11 +1405,11 @@ private fun ShortcutTile(
 
         color = Color.White,
 
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(10.dp),
 
         border = BorderStroke(1.dp, OpenCityColors.BorderColor),
 
-        shadowElevation = 1.dp
+        shadowElevation = 0.dp
 
     ) {
 
@@ -3436,11 +3461,11 @@ fun AccountScreen(
 
         Text(
 
-            text = "Hồ sơ công dân",
+            text = "Tài khoản",
 
             style = MaterialTheme.typography.titleLarge,
 
-            fontWeight = FontWeight.ExtraBold,
+            fontWeight = FontWeight.SemiBold,
 
             color = OpenCityColors.TextMain
 
@@ -3456,9 +3481,11 @@ fun AccountScreen(
 
         Surface(
 
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(12.dp),
 
-            shadowElevation = 6.dp,
+            shadowElevation = 0.dp,
+
+            border = BorderStroke(1.dp, OpenCityColors.BorderColor),
 
             modifier = Modifier.fillMaxWidth()
 
@@ -3468,17 +3495,9 @@ fun AccountScreen(
 
                 modifier = Modifier
 
-                    .background(
+                    .background(Color.White)
 
-                        Brush.linearGradient(
-
-                            listOf(OpenCityColors.BrandNavyDark, Color(0xFF1E293B))
-
-                        )
-
-                    )
-
-                    .padding(20.dp)
+                    .padding(16.dp)
 
             ) {
 
@@ -3498,23 +3517,23 @@ fun AccountScreen(
 
                         Surface(
 
-                            color = if (signedIn) Color(0x3310B981) else Color(0x333B82F6),
+                            color = OpenCityColors.SurfaceBg,
 
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(8.dp)
 
                         ) {
 
                             Text(
 
-                                text = if (signedIn) "✓ ĐÃ ĐỊNH DANH DX-OS" else "CHẾ ĐỘ KHÁCH",
+                                text = if (signedIn) "Đã đăng nhập" else "Chưa đăng nhập",
 
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
 
-                                fontSize = 10.sp,
+                                fontSize = 12.sp,
 
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
 
-                                color = if (signedIn) Color(0xFF6EE7B7) else Color(0xFF93C5FD)
+                                color = OpenCityColors.TextSecondary
 
                             )
 
@@ -3530,15 +3549,13 @@ fun AccountScreen(
 
                     Text(
 
-                        text = if (signedIn) "HỒ SƠ TÀI KHOẢN ĐỊNH DANH" else "PHIÊN DUYỆT CÔNG KHAI",
+                        text = if (signedIn) "Tài khoản định danh" else "Đang xem ở chế độ khách",
 
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
 
                         fontWeight = FontWeight.Medium,
 
-                        color = Color(0xFF94A3B8),
-
-                        letterSpacing = 1.sp
+                        color = OpenCityColors.TextMuted,
 
                     )
 
@@ -3554,9 +3571,9 @@ fun AccountScreen(
 
                         fontSize = 20.sp,
 
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.SemiBold,
 
-                        color = Color.White
+                        color = OpenCityColors.TextMain
 
                     )
 
@@ -3578,13 +3595,13 @@ fun AccountScreen(
 
                         Text(
 
-                            text = if (signedIn) "Keycloak OIDC Single Sign-On" else "Tra cứu dịch vụ công không cần đăng nhập",
+                            text = if (signedIn) "Đăng nhập một lần" else "Có thể tra cứu mà không cần đăng nhập",
 
                             fontSize = 12.sp,
 
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Normal,
 
-                            color = Color(0xFFCBD5E1)
+                            color = OpenCityColors.TextSecondary
 
                         )
 
@@ -3596,7 +3613,7 @@ fun AccountScreen(
 
                             fontWeight = FontWeight.Bold,
 
-                            color = if (signedIn) Color(0xFF6EE7B7) else Color(0xFF93C5FD)
+                            color = OpenCityColors.TextMain
 
                         )
 
@@ -5336,7 +5353,7 @@ fun CatalogScreen(
 
                 "reports", "news", "map", "surveys", "appointments",
 
-                "administrative-feedback", "air-quality", "parking", "healthcare", "education", "tourism", "find-bus", "bus-routes", "hotlines",
+                "administrative-feedback", "air-quality", "green-route", "parking", "healthcare", "education", "tourism", "find-bus", "bus-routes", "hotlines",
 
                 "communications", "community-groups", "social-feedback", "digital-wards",
 

@@ -78,6 +78,20 @@ Project dùng **Gradle 8.11.1**; trong **Settings -> Build, Execution, Deploymen
    ```
 4. Bấm **Run** trong Android Studio (hoặc chạy `./gradlew.bat :app:installDebug`). Đăng nhập bằng tài khoản thử `dxos-citizen` (mật khẩu nằm trong `DEMO_CITIZEN_PASSWORD` ở `..\dxos-core\.env`).
 
+### Biên dịch & Đóng gói APK từ Mã nguồn (Build from Source)
+
+Để tự biên dịch tệp cài đặt `.apk` độc lập từ mã nguồn bằng Gradle (không cần mở Android Studio):
+
+```powershell
+# Windows (PowerShell) — tạo bản APK debug
+.\gradlew.bat assembleDebug
+
+# Linux / macOS
+./gradlew assembleDebug
+```
+
+Tệp APK đầu ra nằm tại `app/build/outputs/apk/debug/app-debug.apk`. Để biên dịch bản `release` (cần cấu hình HTTPS cho `IDENTITY_URL` / `GATEWAY_URL` và khóa ký theo chuẩn Android), chạy `./gradlew assembleRelease` (đầu ra tại `app/build/outputs/apk/release/`).
+
 ---
 
 ## Cấu hình Môi trường <a id="cau-hinh"></a>

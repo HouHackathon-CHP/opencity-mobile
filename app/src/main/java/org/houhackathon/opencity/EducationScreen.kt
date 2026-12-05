@@ -331,7 +331,7 @@ fun EducationScreen(
             }
         }
 
-        if (showRoutePlanner) {
+        if (showRoutePlanner && pickingMapTarget == null) {
             FacilityRoutePlannerCard(
                 origin = routeOrigin,
                 destination = routeDest,
@@ -346,7 +346,7 @@ fun EducationScreen(
             )
         }
 
-        if (!(viewMode == "map" && showRoutePlanner)) {
+        if (!(viewMode == "map" && showRoutePlanner) && pickingMapTarget == null) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -481,7 +481,8 @@ fun EducationScreen(
                     pickingMapTarget = null
                 },
                 onRouteTo = { startRouteToFacility(it) },
-                onSelect = { openDetail(it) }
+                onSelect = { openDetail(it) },
+                onCancelPicking = { pickingMapTarget = null }
             )
         }
     }
