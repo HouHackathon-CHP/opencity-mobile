@@ -148,26 +148,11 @@ class AuthManager(context: Context) {
             } catch (_: Exception) { emptySet() }
         }
 
-    val isDispatcher: Boolean
-        get() = "reports_dispatcher" in roles || "operator" in roles || "admin" in roles
-
     val roleBadge: String
-        get() = when {
-            "reports_dispatcher" in roles -> "dispatcher"
-            "operator" in roles -> "operator"
-            "admin" in roles -> "admin"
-            signedIn -> "citizen"
-            else -> "guest"
-        }
+        get() = if (signedIn) "citizen" else "guest"
 
     val roleTitle: String
-        get() = when {
-            "reports_dispatcher" in roles -> "Cán bộ Điều phối"
-            "operator" in roles -> "Cán bộ Xử lý"
-            "admin" in roles -> "Quản trị hệ thống"
-            signedIn -> "Công dân số"
-            else -> "Khách vãng lai"
-        }
+        get() = if (signedIn) "Công dân số" else "Khách vãng lai"
 
     val userName: String?
         get() {

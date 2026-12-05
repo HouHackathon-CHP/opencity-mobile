@@ -3398,7 +3398,7 @@ private fun BusMapView(
                 }
             }
 
-            selectedStop?.let { sel ->
+            if (pickingMode == null) selectedStop?.let { sel ->
                 val sLat = sel.doubleOrNull("latitude")
                 val sLon = sel.doubleOrNull("longitude")
                 if (sLat != null && sLon != null) {
@@ -3502,48 +3502,118 @@ private fun BusMapView(
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
 
         if (pickingMode != null) {
-            Surface(
-                color = if (pickingMode == "origin") Color(0xFF065F46) else OpenCityColors.BrandAzure,
-                shape = RoundedCornerShape(24.dp),
-                shadowElevation = 8.dp,
+            val isOriginPick = pickingMode == "origin"
+            val pickAccent = if (isOriginPick) Color(0xFF059669) else OpenCityColors.BrandAzure
+
+            Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 14.dp, start = 14.dp, end = 14.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Surface(
+                    color = OpenCityColors.CardBg,
+                    shape = CircleShape,
+                    shadowElevation = 6.dp
                 ) {
-                    Icon(
-                        imageVector = if (pickingMode == "origin") Icons.Default.MyLocation else Icons.Default.Place,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = if (pickingMode == "origin") "Chạm trạm hoặc vị trí để chọn Điểm đi" else "Chạm trạm hoặc vị trí để chọn Điểm đến",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Surface(
-                        onClick = onCancelPicking,
-                        shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.25f),
-                        modifier = Modifier.size(24.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Hủy",
-                                tint = Color.White,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
+                    IconButton(onClick = onCancelPicking, modifier = Modifier.size(44.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại", tint = OpenCityColors.TextMain)
                     }
                 }
+
+                Surface(
+                    color = OpenCityColors.CardBg.copy(alpha = 0.95f),
+                    shape = RoundedCornerShape(20.dp),
+                    shadowElevation = 4.dp
+                ) {
+                    Text(
+                        text = if (isOriginPick) "Kéo bản đồ chọn Điểm đi" else "Kéo bản đồ chọn Điểm đến",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = OpenCityColors.TextMain,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+
+                Surface(
+                    color = OpenCityColors.CardBg,
+                    shape = CircleShape,
+                    shadowElevation = 6.dp
+                ) {
+                    IconButton(
+                        onClick = {
+                            mapLibreMap?.animateCamera(
+                                CameraUpdateFactory.newLatLngZoom(LatLng(userCoords.first, userCoords.second), 15.5),
+                                450
+                            )
+                        },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(Icons.Default.MyLocation, contentDescription = "Vị trí của tôi", tint = OpenCityColors.TextMain)
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier.align(Alignment.Center),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(pickAccent.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.GpsFixed,
+                        contentDescription = null,
+                        tint = pickAccent,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+            }
+
+            Button(
+                onClick = {
+                    val target = mapLibreMap?.cameraPosition?.target ?: LatLng(userCoords.first, userCoords.second)
+                    val closestStop = stops.minByOrNull { st ->
+                        calcDistanceKm(target.latitude, target.longitude, st.doubleOrNull("latitude") ?: 0.0, st.doubleOrNull("longitude") ?: 0.0)
+                    }
+                    val closestKm = closestStop?.let { st ->
+                        calcDistanceKm(target.latitude, target.longitude, st.doubleOrNull("latitude") ?: 0.0, st.doubleOrNull("longitude") ?: 0.0)
+                    } ?: 999.0
+                    val chosenName = if (closestKm <= 0.15 && closestStop != null) {
+                        val raw = closestStop.optString("name")
+                        if (raw.startsWith("[Trạm]")) raw else "[Trạm] $raw"
+                    } else {
+                        String.format(java.util.Locale.US, "Vị trí đã chọn (%.4f, %.4f)", target.latitude, target.longitude)
+                    }
+                    val chosenCoords = target.latitude to target.longitude
+                    if (isOriginPick) {
+                        onSetAsOrigin(chosenName, chosenCoords)
+                    } else {
+                        onSetAsDestination(chosenName, chosenCoords)
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = pickAccent),
+                shape = RoundedCornerShape(26.dp),
+                elevation = ButtonDefaults.buttonElevation(defaultElevation = 6.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 20.dp, vertical = 20.dp)
+                    .fillMaxWidth()
+                    .height(50.dp)
+            ) {
+                Text(
+                    text = "CHỌN ĐỊA ĐIỂM",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    letterSpacing = 0.6.sp
+                )
             }
         }
 
@@ -4043,7 +4113,7 @@ private fun BusMapView(
             }
         }
 
-        Column(
+        if (pickingMode == null) Column(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .padding(end = 12.dp),
