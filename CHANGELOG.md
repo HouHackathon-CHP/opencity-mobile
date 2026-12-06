@@ -16,6 +16,8 @@ và dự án này tuân thủ [Semantic Versioning](https://semver.org/spec/v2.0
 - Merge pull request #23 from HouHackathon-CHP/feat/green-route - Nguyễn Hà Phương ([@ourstorycomic](https://github.com/ourstorycomic)) in [d719806](https://github.com/HouHackathon-CHP/opencity-mobile/commit/d7198065e892109283d4980dae86309b18a11060)
 
 ### Tài liệu
+- **license**: document third-party routing service - Nguyễn Hà Phương ([@ourstorycomic](https://github.com/ourstorycomic)) in [45d267a](https://github.com/HouHackathon-CHP/opencity-mobile/commit/45d267a9bcd2e8d37e8d64041fa6601321bc4575)
+- **changelog**: update CHANGELOG.md [skip ci] - github-actions[bot] in [3e18981](https://github.com/HouHackathon-CHP/opencity-mobile/commit/3e1898131f9ee0caff86abfbebe249746bd7ccf4)
 - **legal**: add Apache-2.0 NOTICE file - Nguyễn Hà Phương ([@ourstorycomic](https://github.com/ourstorycomic)) in [4fb9594](https://github.com/HouHackathon-CHP/opencity-mobile/commit/4fb9594e9813d2c4433956fcaac2fe052f97dacc)
 - cập nhật README và bộ quy chuẩn cộng đồng - Nguyễn Hà Phương ([@ourstorycomic](https://github.com/ourstorycomic)) in [0bcddda](https://github.com/HouHackathon-CHP/opencity-mobile/commit/0bcddda4347151bb5f944c39d4e981f25fa8e2fe)
 
