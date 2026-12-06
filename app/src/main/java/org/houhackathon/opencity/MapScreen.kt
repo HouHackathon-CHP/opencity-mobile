@@ -689,6 +689,8 @@ fun MapScreen(
     var pickingTarget by remember { mutableStateOf<String?>(null) } // "origin" | "dest" | null
     var showRouteSteps by remember { mutableStateOf(false) }
     var lastRerouteAt by remember { mutableLongStateOf(0L) }
+    // Người dùng đã tự vuốt/zoom bản đồ: không tự kéo camera về vị trí họ nữa cho tới khi bắt đầu tuyến mới.
+    var userControlsCamera by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -801,6 +803,7 @@ fun MapScreen(
         routeOrigin = origin
         routeDest = dest
         routeProfile = prof
+        userControlsCamera = false
         routingPanelOpen = true
         selectedPoint = null
         isListExpanded = false
@@ -1136,9 +1139,10 @@ fun MapScreen(
         }
     }
 
-    LaunchedEffect(selectedRadius, mapLibreMapRef, userCoords, routeDest == null) {
+    LaunchedEffect(selectedRadius, mapLibreMapRef, userCoords != null, routeDest == null) {
         // Đang chỉ đường thì camera do lộ trình quyết định, không kéo về vị trí hiện tại.
-        if (routeDest != null) return@LaunchedEffect
+        // Chỉ căn lại khi đổi bán kính hoặc lần đầu có GPS, không chạy lại mỗi lần vị trí nhúc nhích.
+        if (routeDest != null || userControlsCamera) return@LaunchedEffect
         if (selectedBusRoute == null || selectedBusRoute == "all") {
             val map = mapLibreMapRef ?: return@LaunchedEffect
             val targetZoom = when {
@@ -1180,6 +1184,8 @@ fun MapScreen(
             routeOrigin = if (pickingTarget != "origin") routeOrigin else null,
             routeDest = if (pickingTarget != "dest") routeDest else null,
             isPicking = pickingTarget != null,
+            userControlsCamera = userControlsCamera,
+            onUserCameraGesture = { userControlsCamera = true },
             onMapReady = { map -> mapLibreMapRef = map },
             onMarkerClick = { point ->
                 selectedPoint = point
@@ -1952,6 +1958,7 @@ fun MapScreen(
                 icon = Icons.Default.Add,
                 contentDescription = "Phóng to",
                 onClick = {
+                    userControlsCamera = true
                     mapLibreMapRef?.animateCamera(CameraUpdateFactory.zoomIn(), 250)
                 }
             )
@@ -1959,6 +1966,7 @@ fun MapScreen(
                 icon = Icons.Default.Remove,
                 contentDescription = "Thu nhỏ",
                 onClick = {
+                    userControlsCamera = true
                     mapLibreMapRef?.animateCamera(CameraUpdateFactory.zoomOut(), 250)
                 }
             )
@@ -3686,6 +3694,8 @@ private fun GisMapLibreView(
     routeOrigin: FacilityRoutePoint? = null,
     routeDest: FacilityRoutePoint? = null,
     isPicking: Boolean = false,
+    userControlsCamera: Boolean = false,
+    onUserCameraGesture: () -> Unit = {},
     onMapReady: (MapLibreMap) -> Unit,
     onMarkerClick: (GisMapPoint) -> Unit,
     onCameraMoved: ((Double, Double, Double) -> Unit)? = null,
@@ -3699,6 +3709,7 @@ private fun GisMapLibreView(
         MapView(context).apply { onCreate(null) }
     }
 
+    val latestOnUserCameraGesture by rememberUpdatedState(onUserCameraGesture)
     var mapLibreMap by remember { mutableStateOf<MapLibreMap?>(null) }
     var currentZoom by remember { mutableDoubleStateOf(12.0) }
     var currentBounds by remember { mutableStateOf<org.maplibre.android.geometry.LatLngBounds?>(null) }
@@ -3854,6 +3865,12 @@ private fun GisMapLibreView(
                     updateBusRouteLayer(style)
 
                     currentBounds = map.projection.visibleRegion.latLngBounds
+                }
+
+                map.addOnCameraMoveStartedListener { reason ->
+                    if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                        latestOnUserCameraGesture()
+                    }
                 }
 
                 map.addOnCameraIdleListener {
@@ -4162,6 +4179,7 @@ private fun GisMapLibreView(
             map.setPadding(0, 0, 0, 0)
             return@LaunchedEffect
         }
+        if (userControlsCamera) return@LaunchedEffect
         val active = if (greenSelectedMode == "green") comparison.greenRoute else comparison.fastestRoute
         val density = context.resources.displayMetrics.density
         map.focusOnStart(
@@ -4173,6 +4191,7 @@ private fun GisMapLibreView(
 
     val latestTopPx by rememberUpdatedState(topOverlayPx)
     val latestBottomPx by rememberUpdatedState(bottomOverlayPx)
+    val latestUserControls by rememberUpdatedState(userControlsCamera)
     LaunchedEffect(mapLibreMap, busJourney) {
         val map = mapLibreMap ?: return@LaunchedEffect
         val journey = busJourney
@@ -4181,6 +4200,7 @@ private fun GisMapLibreView(
             return@LaunchedEffect
         }
         delay(250) // chờ bảng kết quả đo xong chiều cao
+        if (latestUserControls) return@LaunchedEffect
         val margin = (20 * context.resources.displayMetrics.density).toInt()
         map.focusOnStart(journey.allPoints.first(), topPx = latestTopPx + margin, bottomPx = latestBottomPx + margin)
     }
