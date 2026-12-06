@@ -158,7 +158,7 @@ fun WelcomeScreen(
 
         ) {
 
-            NexusPortalMark(size = 52.dp)
+            OpenCityMark(size = 52.dp)
 
         }
 
@@ -3513,7 +3513,7 @@ fun AccountScreen(
 
                     ) {
 
-                        NexusPortalMark(size = 32.dp)
+                        OpenCityMark(size = 32.dp)
 
                         Surface(
 

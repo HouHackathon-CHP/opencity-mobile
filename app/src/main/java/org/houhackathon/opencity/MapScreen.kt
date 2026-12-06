@@ -43,6 +43,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.verticalScroll
@@ -1927,10 +1928,17 @@ fun MapScreen(
             }
         }
 
-        if (pickingTarget == null && busJourney == null) Column(
+        if (pickingTarget == null) Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 12.dp, bottom = if (greenComparison != null || selectedPoint != null) 210.dp else 68.dp),
+                .padding(
+                    end = 12.dp,
+                    bottom = when {
+                        busJourney != null -> with(LocalDensity.current) { bottomOverlayPx.toDp() } + 12.dp
+                        greenComparison != null || selectedPoint != null -> 210.dp
+                        else -> 68.dp
+                    }
+                ),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
