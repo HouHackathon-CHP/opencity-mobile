@@ -771,7 +771,7 @@ private fun TourismMapView(
                     MarkerOptions()
                         .position(LatLng(orig.lat, orig.lon))
                         .title("Điểm đầu: ${orig.label}")
-                        .icon(iconFactory.fromBitmap(createFacilityBadgeBitmap(context, "A", "#16A34A", 36)))
+                        .icon(iconFactory.fromBitmap(createRoutePinBitmap(context, RoutePin.ORIGIN)))
                 )
             }
         }
@@ -780,7 +780,7 @@ private fun TourismMapView(
                 MarkerOptions()
                     .position(LatLng(dest.lat, dest.lon))
                     .title("Điểm cuối: ${dest.label}")
-                    .icon(iconFactory.fromBitmap(createFacilityBadgeBitmap(context, "B", "#DC2626", 36)))
+                    .icon(iconFactory.fromBitmap(createRoutePinBitmap(context, RoutePin.DESTINATION)))
             )
         }
 
@@ -795,7 +795,7 @@ private fun TourismMapView(
                 MarkerOptions()
                     .position(pos)
                     .title(item.optString("name"))
-                    .icon(iconFactory.fromBitmap(createFacilityBadgeBitmap(context, meta.badge, meta.hex, 30)))
+                    .icon(iconFactory.fromBitmap(createIconBadgeBitmap(context, meta.icon, meta.hex, 30)))
             )
             itemByPos.add(pos to item)
         }

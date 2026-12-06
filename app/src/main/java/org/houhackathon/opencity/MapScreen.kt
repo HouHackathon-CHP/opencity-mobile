@@ -15,13 +15,20 @@
 @file:Suppress("DEPRECATION")
 package org.houhackathon.opencity
 
+import android.widget.Toast
+import androidx.compose.ui.layout.onSizeChanged
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -48,8 +55,12 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +77,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import org.json.JSONArray
 import org.json.JSONObject
 import org.maplibre.android.MapLibre
@@ -89,6 +101,11 @@ import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import kotlin.math.roundToInt
+
+/** Chỉ dùng để mở bản đồ Hà Nội khi chưa có GPS. Không phải vị trí người dùng. */
+private val HANOI_MAP_CENTER = LatLng(21.0285, 105.8542)
+private const val MY_LOCATION_LABEL = "Vị trí của bạn"
+private const val DEFAULT_ORIGIN_LABEL = "Chưa có GPS"
 
 enum class MapCategory(
     val key: String,
@@ -418,10 +435,14 @@ private fun endpointSuggestions(
     remote: List<FacilityRoutePoint>
 ): List<FacilityRoutePoint> {
     val q = draft.trim()
+    if (q.isEmpty()) return emptyList()
+    val qFold = foldVi(q)
     fun hit(pt: FacilityRoutePoint) =
-        q.isBlank() || foldVi(pt.label).contains(foldVi(q)) || foldVi(pt.subtitle).contains(foldVi(q))
-    val local = catalog.map { it.point }.filter(::hit).take(6)
-    val extra = if (q.length >= 2) remote.filter(::hit) else emptyList()
+        foldVi(pt.label).contains(qFold) || foldVi(pt.subtitle).contains(qFold)
+    val local = catalog.asSequence().map { it.point }.filter(::hit).take(6).toList()
+    // Đủ gợi ý local thì khỏi chờ Nominatim — search đỡ lag.
+    if (local.size >= 5) return local.take(8)
+    val extra = if (q.length >= 2) remote.asSequence().filter(::hit).take(5).toList() else emptyList()
     return (local + extra).distinctBy { "${it.lat},${it.lon},${it.label}" }.take(8)
 }
 
@@ -624,40 +645,35 @@ fun MapScreen(
     var listFilterTab by remember { mutableStateOf("all") }
 
     val scope = rememberCoroutineScope()
-    var lastLoadedCenter by remember { mutableStateOf(LatLng(21.0285, 105.8542)) }
-    var currentCameraTarget by remember { mutableStateOf(LatLng(21.0285, 105.8542)) }
+    var lastLoadedCenter by remember { mutableStateOf(HANOI_MAP_CENTER) }
+    var currentCameraTarget by remember { mutableStateOf(HANOI_MAP_CENTER) }
     var showSearchThisArea by remember { mutableStateOf(false) }
     var isSearchingArea by remember { mutableStateOf(false) }
 
     var mapLibreMapRef by remember { mutableStateOf<MapLibreMap?>(null) }
     val context = LocalContext.current
     var userCoords by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var userHeading by remember { mutableFloatStateOf(Float.NaN) }
+    var lastGpsBearingAt by remember { mutableLongStateOf(0L) }
 
     var routeOrigin by remember {
-        mutableStateOf(FacilityRoutePoint("Vị trí của bạn", 21.0285, 105.8542, "Vị trí của bạn"))
+        mutableStateOf(
+            FacilityRoutePoint(
+                DEFAULT_ORIGIN_LABEL,
+                HANOI_MAP_CENTER.latitude,
+                HANOI_MAP_CENTER.longitude,
+                "Bật định vị hoặc chọn điểm đi"
+            )
+        )
     }
     var routeDest by remember { mutableStateOf<FacilityRoutePoint?>(null) }
-    val focusManager = LocalFocusManager.current
-
-    val catalogKey = userCoords?.let { "${(it.first * 50).toInt()}_${(it.second * 50).toInt()}" } ?: "default"
-    LaunchedEffect(catalogKey) {
-        val coords = userCoords ?: (21.0285 to 105.8542)
-        placeCatalog = runCatching { loadOpenCityPlaceSuggestions(api, coords) }.getOrDefault(placeCatalog)
-    }
-    LaunchedEffect(endpointFocus, originDraft, destDraft) {
-        val q = (if (endpointFocus == "dest") destDraft else originDraft).trim()
-        if (endpointFocus == null || q.length < 2) {
-            addressHits = emptyList()
-            addressLoading = false
-            return@LaunchedEffect
-        }
-        addressLoading = true
-        delay(350)
-        addressHits = runCatching { searchNominatimPlaces(q) }.getOrDefault(emptyList())
-        addressLoading = false
-    }
-    var routeProfile by remember { mutableStateOf("foot") } // "foot" | "driving"
+    var locationPermissionAsked by remember { mutableStateOf(false) }
+    var routeProfile by remember { mutableStateOf("foot") } // "foot" | "driving" | "bus"
     var greenComparison by remember { mutableStateOf<GreenRouteComparison?>(null) }
+    var busJourney by remember { mutableStateOf<BusJourney?>(null) }
+    var routeJob by remember { mutableStateOf<Job?>(null) }
+    var topOverlayPx by remember { mutableIntStateOf(0) }
+    var bottomOverlayPx by remember { mutableIntStateOf(0) }
     var greenSelectedMode by remember { mutableStateOf("green") } // "green" | "fastest"
     var routeLoading by remember { mutableStateOf(false) }
     var routeError by remember { mutableStateOf<String?>(null) }
@@ -666,6 +682,90 @@ fun MapScreen(
     var pickingTarget by remember { mutableStateOf<String?>(null) } // "origin" | "dest" | null
     var showRouteSteps by remember { mutableStateOf(false) }
     var lastRerouteAt by remember { mutableLongStateOf(0L) }
+    val focusManager = LocalFocusManager.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    fun applyRealLocation(lat: Double, lon: Double, moveCamera: Boolean = true) {
+        userCoords = lat to lon
+        if (routeOrigin.label == MY_LOCATION_LABEL || routeOrigin.label == DEFAULT_ORIGIN_LABEL) {
+            routeOrigin = FacilityRoutePoint(MY_LOCATION_LABEL, lat, lon, MY_LOCATION_LABEL)
+        }
+        if (moveCamera) {
+            try {
+                mapLibreMapRef?.animateCamera(
+                    CameraUpdateFactory.newCameraPosition(pitchedCamera(LatLng(lat, lon), 15.0)),
+                    500
+                )
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    val askLocationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        if (results.values.any { it }) {
+            scope.launch {
+                resolveFacilityLocation(context)?.let { applyRealLocation(it.first, it.second) }
+                    ?: run { routeError = "Đã cấp quyền nhưng chưa có tín hiệu GPS. Thử ra chỗ thoáng hoặc bấm nút định vị." }
+            }
+        } else {
+            routeError = "Chưa cấp quyền vị trí. Vào Cài đặt → Ứng dụng → OpenCity → Quyền → Vị trí."
+        }
+    }
+
+    fun requestLocationPermissionOrLoad() {
+        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (fine || coarse) {
+            scope.launch {
+                resolveFacilityLocation(context)?.let { applyRealLocation(it.first, it.second) }
+            }
+            return
+        }
+        askLocationLauncher.launch(
+            arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            )
+        )
+    }
+
+    // Xin quyền khi màn Bản đồ đã RESUMED — tránh gọi sớm nên dialog không hiện.
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (locationPermissionAsked) return@repeatOnLifecycle
+            locationPermissionAsked = true
+            delay(300)
+            requestLocationPermissionOrLoad()
+        }
+    }
+
+    val catalogKey = userCoords?.let { "${(it.first * 50).toInt()}_${(it.second * 50).toInt()}" } ?: "default"
+    LaunchedEffect(catalogKey) {
+        // Gợi ý địa điểm: quanh GPS thật, chưa có thì quanh trung tâm Hà Nội để vẫn duyệt được dữ liệu demo.
+        val coords = userCoords ?: (HANOI_MAP_CENTER.latitude to HANOI_MAP_CENTER.longitude)
+        placeCatalog = runCatching { loadOpenCityPlaceSuggestions(api, coords) }.getOrDefault(placeCatalog)
+    }
+    LaunchedEffect(endpointFocus, originDraft, destDraft, placeCatalog) {
+        val q = (if (endpointFocus == "dest") destDraft else originDraft).trim()
+        if (endpointFocus == null || q.length < 2) {
+            addressHits = emptyList()
+            addressLoading = false
+            return@LaunchedEffect
+        }
+        // Local hiện ngay; Nominatim chỉ gọi khi local ít kết quả và đã dừng gõ.
+        val localCount = endpointSuggestions(q, placeCatalog, emptyList()).size
+        if (localCount >= 5) {
+            addressHits = emptyList()
+            addressLoading = false
+            return@LaunchedEffect
+        }
+        delay(550)
+        addressLoading = true
+        addressHits = runCatching { searchNominatimPlaces(q) }.getOrDefault(emptyList())
+        addressLoading = false
+    }
 
     val aqiSamples = remember(allPoints) {
         allPoints.mapNotNull { pt ->
@@ -680,9 +780,14 @@ fun MapScreen(
         prof: String = routeProfile,
         originOverride: FacilityRoutePoint? = null
     ) {
-        val origin = originOverride ?: if (routeOrigin.label == "Vị trí của bạn") {
-            val c = userCoords ?: (21.0285 to 105.8542)
-            FacilityRoutePoint("Vị trí của bạn", c.first, c.second, "Vị trí của bạn")
+        val origin = originOverride ?: if (routeOrigin.label == MY_LOCATION_LABEL) {
+            val c = userCoords
+            if (c == null) {
+                routingPanelOpen = true
+                routeError = "Chưa lấy được GPS. Cho phép định vị hoặc chọn điểm đi trên bản đồ."
+                return
+            }
+            FacilityRoutePoint(MY_LOCATION_LABEL, c.first, c.second, MY_LOCATION_LABEL)
         } else {
             routeOrigin
         }
@@ -694,33 +799,74 @@ fun MapScreen(
         isListExpanded = false
         showRouteSteps = false
         routeError = null
-        scope.launch {
+        busJourney = null
+        if (prof == "bus") {
+            greenComparison = null
+            selectedBusRoute = null
+        }
+        routeJob?.cancel()
+        routeJob = scope.launch {
             routeLoading = true
             try {
-                greenComparison = computeGreenRouteComparison(origin, dest, prof, aqiSamples)
-                greenSelectedMode = "green"
+                if (prof == "bus") {
+                    busJourney = planBusJourney(api, origin, dest)
+                } else {
+                    greenComparison = computeGreenRouteComparison(origin, dest, prof, aqiSamples)
+                    greenSelectedMode = "green"
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 routeError = e.message ?: "Không tìm được đường đi"
-            } finally {
-                routeLoading = false
             }
+            routeLoading = false
         }
     }
 
-    LiveLocationTracker(enabled = true) { lat, lon ->
-        userCoords = lat to lon
-        if (routeOrigin.label == "Vị trí của bạn") {
-            routeOrigin = routeOrigin.copy(lat = lat, lon = lon)
+    // Ở mục Xe buýt thì mọi chỉ đường mặc định đi bằng buýt.
+    LaunchedEffect(currentCategory) {
+        val dest = routeDest
+        if (currentCategory == MapCategory.BUS) {
+            if (dest != null && busJourney == null) startGreenRouteTo(dest, "bus") else routeProfile = "bus"
+        } else if (dest == null) {
+            routeProfile = "foot"
         }
+    }
+
+    // Chọn xem một tuyến cụ thể thì đóng hành trình đang chỉ đường.
+    LaunchedEffect(selectedBusRoute) {
+        if (selectedBusRoute != null && routeProfile == "bus") {
+            routeJob?.cancel()
+            routeLoading = false
+            routeError = null
+            busJourney = null
+            routeDest = null
+        }
+    }
+
+    DeviceHeadingTracker(enabled = userCoords != null) { heading ->
+        if (System.currentTimeMillis() - lastGpsBearingAt > 2500L) {
+            userHeading = heading
+        }
+    }
+
+    LiveLocationTracker(
+        enabled = true,
+        onGpsBearingUpdate = { bearing ->
+            lastGpsBearingAt = System.currentTimeMillis()
+            userHeading = bearing
+        }
+    ) { lat, lon ->
+        applyRealLocation(lat, lon, moveCamera = false)
         val comp = greenComparison
         val dest = routeDest
-        if (comp != null && dest != null && routeOrigin.label == "Vị trí của bạn" && !routeLoading) {
+        if (comp != null && dest != null && routeOrigin.label == MY_LOCATION_LABEL && !routeLoading) {
             val active = if (greenSelectedMode == "green") comp.greenRoute else comp.fastestRoute
             val offRouteMeters = distanceToRouteMeters(lat, lon, active.coords)
             val now = System.currentTimeMillis()
             if (offRouteMeters > 55.0 && now - lastRerouteAt > 10_000L) {
                 lastRerouteAt = now
-                val origin = FacilityRoutePoint("Vị trí của bạn", lat, lon, "Vị trí của bạn")
+                val origin = FacilityRoutePoint(MY_LOCATION_LABEL, lat, lon, MY_LOCATION_LABEL)
                 routeOrigin = origin
                 scope.launch {
                     runCatching {
@@ -920,7 +1066,7 @@ fun MapScreen(
                 if (!subFilterMatches) return@filter false
 
                 if (selectedRadius < 25f && currentCategory in setOf(MapCategory.BUS, MapCategory.PARKING, MapCategory.EDUCATION, MapCategory.HEALTHCARE, MapCategory.TOURISM)) {
-                    val ref = userCoords ?: (21.0285 to 105.8542)
+                    val ref = userCoords ?: (HANOI_MAP_CENTER.latitude to HANOI_MAP_CENTER.longitude)
                     val d = calcDistanceKm(pt.lat, pt.lon, ref.first, ref.second)
                     if (d > selectedRadius) return@filter false
                 }
@@ -983,8 +1129,9 @@ fun MapScreen(
         }
     }
 
-    LaunchedEffect(selectedRadius, mapLibreMapRef, greenComparison) {
-        if (greenComparison != null) return@LaunchedEffect
+    LaunchedEffect(selectedRadius, mapLibreMapRef, userCoords, routeDest == null) {
+        // Đang chỉ đường thì camera do lộ trình quyết định, không kéo về vị trí hiện tại.
+        if (routeDest != null) return@LaunchedEffect
         if (selectedBusRoute == null || selectedBusRoute == "all") {
             val map = mapLibreMapRef ?: return@LaunchedEffect
             val targetZoom = when {
@@ -993,9 +1140,10 @@ fun MapScreen(
                 selectedRadius <= 12f -> 12.2
                 else -> 11.0
             }
+            val center = userCoords?.let { LatLng(it.first, it.second) } ?: HANOI_MAP_CENTER
             try {
                 map.animateCamera(
-                    CameraUpdateFactory.newCameraPosition(pitchedCamera(LatLng(21.0285, 105.8542), targetZoom)),
+                    CameraUpdateFactory.newCameraPosition(pitchedCamera(center, targetZoom)),
                     500
                 )
             } catch (_: Exception) {
@@ -1012,10 +1160,15 @@ fun MapScreen(
             points = visiblePoints,
             selectedPoint = selectedPoint,
             userCoords = userCoords,
+            userHeading = userHeading,
             showAqiZones = (currentCategory == MapCategory.AQI || (greenComparison != null && pickingTarget == null)),
             routeCoordinates = if (currentCategory == MapCategory.BUS && pickingTarget == null) currentRouteCoords else emptyList(),
             routeColorHex = currentRouteColor,
             greenComparison = if (pickingTarget == null) greenComparison else null,
+            busJourney = if (pickingTarget == null) busJourney else null,
+            topOverlayPx = topOverlayPx,
+            bottomOverlayPx = bottomOverlayPx,
+            routeProfile = routeProfile,
             greenSelectedMode = greenSelectedMode,
             routeOrigin = if (pickingTarget != "origin") routeOrigin else null,
             routeDest = if (pickingTarget != "dest") routeDest else null,
@@ -1137,8 +1290,15 @@ fun MapScreen(
                 Surface(color = Color.White, shape = CircleShape, shadowElevation = 6.dp) {
                     IconButton(
                         onClick = {
-                            val c = userCoords ?: (21.0285 to 105.8542)
-                            mapLibreMapRef?.animateCamera(CameraUpdateFactory.newCameraPosition(pitchedCamera(LatLng(c.first, c.second), 15.5)), 450)
+                            val c = userCoords
+                            if (c != null) {
+                                mapLibreMapRef?.animateCamera(
+                                    CameraUpdateFactory.newCameraPosition(pitchedCamera(LatLng(c.first, c.second), 15.5)),
+                                    450
+                                )
+                            } else {
+                                requestLocationPermissionOrLoad()
+                            }
                         },
                         modifier = Modifier.size(44.dp)
                     ) {
@@ -1224,8 +1384,27 @@ fun MapScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
+                .onSizeChanged { topOverlayPx = it.height }
                 .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
+            if (userCoords == null && pickingTarget == null) {
+                Surface(
+                    color = Color(0xFFFFF7ED),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, Color(0xFFFDBA74)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp)
+                        .clickable { requestLocationPermissionOrLoad() }
+                ) {
+                    Text(
+                        text = "Chưa có GPS — đang xem tổng quan Hà Nội (không phải vị trí của bạn). Chạm để cấp quyền định vị.",
+                        fontSize = 11.sp,
+                        color = Color(0xFF9A3412),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
             MapEndpointField(
                 label = "Điểm đi",
                 value = if (endpointFocus == "origin") originDraft else routeOrigin.label,
@@ -1312,146 +1491,89 @@ fun MapScreen(
                 )
             }
 
-            Spacer(Modifier.height(8.dp))
+            if (busJourney == null) {
+                Spacer(Modifier.height(8.dp))
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (currentCategory in setOf(MapCategory.BUS, MapCategory.PARKING, MapCategory.EDUCATION, MapCategory.HEALTHCARE, MapCategory.TOURISM)) {
-                    val radiusLabel = if (selectedRadius >= 25f) "Toàn TP" else "${selectedRadius.toInt()} km"
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable {
-                                selectedRadius = when {
-                                    selectedRadius < 4f -> 5.0f
-                                    selectedRadius < 8f -> 10.0f
-                                    selectedRadius < 20f -> 25.0f
-                                    else -> 3.0f
-                                }
-                            },
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color(0xFFF1F5F9),
-                        border = BorderStroke(0.5.dp, Color(0xFFE2E8F0))
-                    ) {
-                        Text(
-                            text = radiusLabel,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = OpenCityColors.TextMain
-                        )
-                    }
-                }
-                MapCategory.entries.forEach { cat ->
-                    val isSelected = currentCategory == cat
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable {
-                                if (cat != MapCategory.BUS) {
-                                    selectedBusRoute = null
-                                }
-                                currentCategory = cat
-                                selectedPoint = null
-                                isListExpanded = false
-                            },
-                        shape = RoundedCornerShape(20.dp),
-                        color = if (isSelected) Color(0xFF0F172A) else Color.White,
-                        shadowElevation = 2.dp,
-                        border = BorderStroke(0.5.dp, if (isSelected) Color(0xFF0F172A) else Color(0xFFE2E8F0))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (currentCategory in setOf(MapCategory.BUS, MapCategory.PARKING, MapCategory.EDUCATION, MapCategory.HEALTHCARE, MapCategory.TOURISM)) {
+                        val radiusLabel = if (selectedRadius >= 25f) "Toàn TP" else "${selectedRadius.toInt()} km"
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable {
+                                    selectedRadius = when {
+                                        selectedRadius < 4f -> 5.0f
+                                        selectedRadius < 8f -> 10.0f
+                                        selectedRadius < 20f -> 25.0f
+                                        else -> 3.0f
+                                    }
+                                },
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color(0xFFF1F5F9),
+                            border = BorderStroke(0.5.dp, Color(0xFFE2E8F0))
                         ) {
-                            Icon(
-                                imageVector = cat.icon,
-                                contentDescription = null,
-                                tint = if (isSelected) Color.White else cat.themeColor,
-                                modifier = Modifier.size(14.dp)
-                            )
                             Text(
-                                text = cat.title,
+                                text = radiusLabel,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                 fontSize = 12.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) Color.White else OpenCityColors.TextMain,
-                                maxLines = 1
+                                fontWeight = FontWeight.SemiBold,
+                                color = OpenCityColors.TextMain
                             )
                         }
                     }
-                }
-            }
-
-            Spacer(Modifier.height(6.dp))
-
-            when (currentCategory) {
-                MapCategory.PARKING, MapCategory.EDUCATION, MapCategory.HEALTHCARE, MapCategory.TOURISM -> {}
-
-                MapCategory.REPORTS -> {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        listOf(
-                            "all" to "Tất cả ($reportsCount)",
-                            "submitted" to "Mới gửi",
-                            "assigned" to "Đang xử lý",
-                            "resolved" to "Đã hoàn tất",
-                            "alert" to "Cảnh báo"
-                        ).forEach { (stKey, stLabel) ->
-                            val isSel = reportStatusFilter == stKey
-                            Surface(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .clickable { reportStatusFilter = stKey },
-                                shape = RoundedCornerShape(20.dp),
-                                color = if (isSel) Color(0xFF0F172A) else Color.White,
-                                border = BorderStroke(0.5.dp, if (isSel) Color(0xFF0F172A) else Color(0xFFE2E8F0)),
-                                shadowElevation = 2.dp
+                    MapCategory.entries.forEach { cat ->
+                        val isSelected = currentCategory == cat
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable {
+                                    if (cat != MapCategory.BUS) {
+                                        selectedBusRoute = null
+                                    }
+                                    currentCategory = cat
+                                    selectedPoint = null
+                                    isListExpanded = false
+                                },
+                            shape = RoundedCornerShape(20.dp),
+                            color = if (isSelected) Color(0xFF0F172A) else Color.White,
+                            shadowElevation = 2.dp,
+                            border = BorderStroke(0.5.dp, if (isSelected) Color(0xFF0F172A) else Color(0xFFE2E8F0))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
+                                Icon(
+                                    imageVector = cat.icon,
+                                    contentDescription = null,
+                                    tint = if (isSelected) Color.White else cat.themeColor,
+                                    modifier = Modifier.size(14.dp)
+                                )
                                 Text(
-                                    text = stLabel,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSel) Color.White else OpenCityColors.TextMain
+                                    text = cat.title,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) Color.White else OpenCityColors.TextMain,
+                                    maxLines = 1
                                 )
                             }
                         }
-
-                        if (onNavigate != null) {
-                            Surface(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .clickable { onNavigate("new-report") },
-                                shape = RoundedCornerShape(20.dp),
-                                color = Color(0xFF0284C7),
-                                shadowElevation = 2.dp
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(imageVector = Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
-                                    Text(text = "Gửi phản ánh", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                }
-                            }
-                        }
                     }
                 }
 
-                MapCategory.BUS -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Spacer(Modifier.height(6.dp))
+
+                when (currentCategory) {
+                    MapCategory.PARKING, MapCategory.EDUCATION, MapCategory.HEALTHCARE, MapCategory.TOURISM -> {}
+
+                    MapCategory.REPORTS -> {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1459,41 +1581,340 @@ fun MapScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            val isAllSelected = selectedBusRoute == null || selectedBusRoute == "all"
-                            Surface(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .clickable { selectedBusRoute = null },
-                                shape = RoundedCornerShape(20.dp),
-                                color = if (isAllSelected) Color(0xFF0284C7) else Color.White.copy(alpha = 0.95f),
-                                border = BorderStroke(1.dp, if (isAllSelected) Color(0xFF0284C7) else Color(0xFFCBD5E1)),
-                                shadowElevation = if (isAllSelected) 3.dp else 1.dp
-                            ) {
-                                Text(
-                                    text = "Tất cả trạm",
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isAllSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isAllSelected) Color.White else OpenCityColors.TextMain
-                                )
-                            }
-
-                            HANOI_BUS_ROUTES.forEach { r ->
-                                val isSel = selectedBusRoute == r.code
+                            listOf(
+                                "all" to "Tất cả ($reportsCount)",
+                                "submitted" to "Mới gửi",
+                                "assigned" to "Đang xử lý",
+                                "resolved" to "Đã hoàn tất",
+                                "alert" to "Cảnh báo"
+                            ).forEach { (stKey, stLabel) ->
+                                val isSel = reportStatusFilter == stKey
                                 Surface(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(20.dp))
-                                        .clickable {
-                                             selectedBusRoute = if (isSel) null else r.code
-                                        },
+                                        .clickable { reportStatusFilter = stKey },
                                     shape = RoundedCornerShape(20.dp),
-                                    color = if (isSel) Color(0xFF0284C7) else Color.White.copy(alpha = 0.95f),
-                                    border = BorderStroke(1.dp, if (isSel) Color(0xFF0284C7) else Color(0xFFCBD5E1)),
-                                    shadowElevation = if (isSel) 3.dp else 1.dp
+                                    color = if (isSel) Color(0xFF0F172A) else Color.White,
+                                    border = BorderStroke(0.5.dp, if (isSel) Color(0xFF0F172A) else Color(0xFFE2E8F0)),
+                                    shadowElevation = 2.dp
                                 ) {
                                     Text(
-                                        text = r.name,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                        text = stLabel,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSel) Color.White else OpenCityColors.TextMain
+                                    )
+                                }
+                            }
+
+                            if (onNavigate != null) {
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .clickable { onNavigate("new-report") },
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = Color(0xFF0284C7),
+                                    shadowElevation = 2.dp
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(imageVector = Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                                        Text(text = "Gửi phản ánh", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    MapCategory.BUS -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val isAllSelected = selectedBusRoute == null || selectedBusRoute == "all"
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .clickable { selectedBusRoute = null },
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = if (isAllSelected) Color(0xFF0284C7) else Color.White.copy(alpha = 0.95f),
+                                    border = BorderStroke(1.dp, if (isAllSelected) Color(0xFF0284C7) else Color(0xFFCBD5E1)),
+                                    shadowElevation = if (isAllSelected) 3.dp else 1.dp
+                                ) {
+                                    Text(
+                                        text = "Tất cả trạm",
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isAllSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isAllSelected) Color.White else OpenCityColors.TextMain
+                                    )
+                                }
+
+                                HANOI_BUS_ROUTES.forEach { r ->
+                                    val isSel = selectedBusRoute == r.code
+                                    Surface(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(20.dp))
+                                            .clickable {
+                                                 selectedBusRoute = if (isSel) null else r.code
+                                            },
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = if (isSel) Color(0xFF0284C7) else Color.White.copy(alpha = 0.95f),
+                                        border = BorderStroke(1.dp, if (isSel) Color(0xFF0284C7) else Color(0xFFCBD5E1)),
+                                        shadowElevation = if (isSel) 3.dp else 1.dp
+                                    ) {
+                                        Text(
+                                            text = r.name,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSel) Color.White else OpenCityColors.TextMain
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (selectedBusRoute == null) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 1.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        color = Color.White.copy(alpha = 0.95f),
+                                        shape = RoundedCornerShape(20.dp),
+                                        shadowElevation = 3.dp,
+                                        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(imageVector = Icons.Default.DirectionsBus, contentDescription = null, tint = Color(0xFF0284C7), modifier = Modifier.size(13.dp))
+                                            Text(
+                                                text = "${visiblePoints.size} trạm dừng (${if (selectedRadius >= 25f) "Toàn TP" else "${selectedRadius.toInt()} km"})",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = OpenCityColors.TextMain
+                                            )
+                                        }
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        listOf(3.0f to "3km", 5.0f to "5km", 10.0f to "10km", 25.0f to "Toàn TP").forEach { (r, label) ->
+                                            val isSel = Math.abs(selectedRadius - r) < 0.1f
+                                            Surface(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .clickable { selectedRadius = r },
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = if (isSel) Color(0xFF0284C7) else Color.White.copy(alpha = 0.92f),
+                                                border = BorderStroke(1.dp, if (isSel) Color(0xFF0284C7) else Color(0xFFCBD5E1)),
+                                                shadowElevation = if (isSel) 2.dp else 1.dp
+                                            ) {
+                                                Text(
+                                                    text = label,
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isSel) Color.White else Color(0xFF475569)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            val activeRouteCode = selectedBusRoute
+                            val activeRouteInfo = HANOI_BUS_ROUTES.firstOrNull { it.code == activeRouteCode }
+                            if (activeRouteCode != null) {
+                                val routeName = activeRouteInfo?.name ?: "Tuyến $activeRouteCode"
+                                val routeStartEnd = activeRouteInfo?.startEnd ?: selectedRouteDetail?.optString("name") ?: "Lộ trình tuyến xe buýt"
+                                val routeHours = activeRouteInfo?.operatingHours ?: selectedRouteDetail?.optString("operating_hours")?.let { formatBusHours(it) } ?: "05:00 - 21:00"
+                                val routeFare = activeRouteInfo?.fare ?: selectedRouteDetail?.optString("fare")?.let { formatBusFare(it) } ?: "10.000 đ"
+                                val fwdCount = selectedRouteDetail?.optJSONArray("forward_stops")?.length() ?: 38
+                                val bwdCount = selectedRouteDetail?.optJSONArray("backward_stops")?.length() ?: 38
+
+                                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(32.dp)
+                                            .background(Color.White, RoundedCornerShape(16.dp))
+                                            .border(BorderStroke(1.dp, Color(0xFFCBD5E1)), RoundedCornerShape(16.dp))
+                                            .padding(2.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        val isFwd = busRouteDirection == "forward"
+                                        Surface(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .clickable { busRouteDirection = "forward" },
+                                            color = if (isFwd) Color(0xFF0284C7) else Color.Transparent,
+                                            shape = RoundedCornerShape(14.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = "▶ Chiều đi ($fwdCount trạm)",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isFwd) Color.White else Color(0xFF334155)
+                                                )
+                                            }
+                                        }
+                                        val isBwd = busRouteDirection == "backward"
+                                        Surface(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .clickable { busRouteDirection = "backward" },
+                                            color = if (isBwd) Color(0xFF0284C7) else Color.Transparent,
+                                            shape = RoundedCornerShape(14.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = "◀ Chiều về ($bwdCount trạm)",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isBwd) Color.White else Color(0xFF334155)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color(0xFFEFF6FF),
+                                        border = BorderStroke(1.dp, Color(0xFFBFDBFE)),
+                                        shadowElevation = 2.dp
+                                    ) {
+                                        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Icon(imageVector = Icons.Default.DirectionsBus, contentDescription = null, tint = Color(0xFF0284C7), modifier = Modifier.size(16.dp))
+                                                    Text(
+                                                        text = "$routeName: $routeStartEnd",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFF1E40AF),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { selectedBusRoute = null },
+                                                    modifier = Modifier.size(20.dp)
+                                                ) {
+                                                    Icon(imageVector = Icons.Default.Close, contentDescription = "Bỏ lọc", tint = Color(0xFF64748B), modifier = Modifier.size(14.dp))
+                                                }
+                                            }
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "$routeHours • $routeFare",
+                                                    fontSize = 10.sp,
+                                                    color = Color(0xFF2563EB),
+                                                    fontWeight = FontWeight.Medium
+                                                )
+
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Surface(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .clickable { showRouteDetailModal = true },
+                                                        color = Color(0xFF0284C7),
+                                                        shape = RoundedCornerShape(6.dp)
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                        ) {
+                                                            Icon(imageVector = Icons.Default.FormatListNumbered, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                                                            Text(text = "Lịch trình trạm", fontSize = 9.5.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                                        }
+                                                    }
+
+                                                    Surface(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .clickable { onNavigate?.invoke("bus-routes") },
+                                                        color = Color.White,
+                                                        border = BorderStroke(1.dp, Color(0xFF0284C7)),
+                                                        shape = RoundedCornerShape(6.dp)
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                        ) {
+                                                            Icon(imageVector = Icons.Default.AltRoute, contentDescription = null, tint = Color(0xFF0284C7), modifier = Modifier.size(12.dp))
+                                                            Text(text = "Mạng lưới Bus ➔", fontSize = 9.5.sp, color = Color(0xFF0284C7), fontWeight = FontWeight.Bold)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    MapCategory.AQI -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf(
+                                "all" to "Tất cả ($aqiSensorsCount)",
+                                "good" to "Tốt (<50)",
+                                "moderate" to "Trung bình (51-100)",
+                                "unhealthy" to "Kém (>100)"
+                            ).forEach { (aqiKey, aqiLabel) ->
+                                val isSel = aqiFilterLevel == aqiKey
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .clickable { aqiFilterLevel = aqiKey },
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = if (isSel) Color(0xFFD97706) else Color.White,
+                                    border = BorderStroke(0.5.dp, if (isSel) Color(0xFFD97706) else Color(0xFFE2E8F0)),
+                                    shadowElevation = 2.dp
+                                ) {
+                                    Text(
+                                        text = aqiLabel,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                         fontSize = 11.sp,
                                         fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isSel) Color.White else OpenCityColors.TextMain
@@ -1501,252 +1922,12 @@ fun MapScreen(
                                 }
                             }
                         }
-
-                        if (selectedBusRoute == null) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 1.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Surface(
-                                    color = Color.White.copy(alpha = 0.95f),
-                                    shape = RoundedCornerShape(20.dp),
-                                    shadowElevation = 3.dp,
-                                    border = BorderStroke(1.dp, Color(0xFFE2E8F0))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        Icon(imageVector = Icons.Default.DirectionsBus, contentDescription = null, tint = Color(0xFF0284C7), modifier = Modifier.size(13.dp))
-                                        Text(
-                                            text = "${visiblePoints.size} trạm dừng (${if (selectedRadius >= 25f) "Toàn TP" else "${selectedRadius.toInt()} km"})",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = OpenCityColors.TextMain
-                                        )
-                                    }
-                                }
-
-                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    listOf(3.0f to "3km", 5.0f to "5km", 10.0f to "10km", 25.0f to "Toàn TP").forEach { (r, label) ->
-                                        val isSel = Math.abs(selectedRadius - r) < 0.1f
-                                        Surface(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .clickable { selectedRadius = r },
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = if (isSel) Color(0xFF0284C7) else Color.White.copy(alpha = 0.92f),
-                                            border = BorderStroke(1.dp, if (isSel) Color(0xFF0284C7) else Color(0xFFCBD5E1)),
-                                            shadowElevation = if (isSel) 2.dp else 1.dp
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                                fontSize = 10.5.sp,
-                                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isSel) Color.White else Color(0xFF475569)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        val activeRouteCode = selectedBusRoute
-                        val activeRouteInfo = HANOI_BUS_ROUTES.firstOrNull { it.code == activeRouteCode }
-                        if (activeRouteCode != null) {
-                            val routeName = activeRouteInfo?.name ?: "Tuyến $activeRouteCode"
-                            val routeStartEnd = activeRouteInfo?.startEnd ?: selectedRouteDetail?.optString("name") ?: "Lộ trình tuyến xe buýt"
-                            val routeHours = activeRouteInfo?.operatingHours ?: selectedRouteDetail?.optString("operating_hours")?.let { formatBusHours(it) } ?: "05:00 - 21:00"
-                            val routeFare = activeRouteInfo?.fare ?: selectedRouteDetail?.optString("fare")?.let { formatBusFare(it) } ?: "10.000 đ"
-                            val fwdCount = selectedRouteDetail?.optJSONArray("forward_stops")?.length() ?: 38
-                            val bwdCount = selectedRouteDetail?.optJSONArray("backward_stops")?.length() ?: 38
-
-                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(32.dp)
-                                        .background(Color.White, RoundedCornerShape(16.dp))
-                                        .border(BorderStroke(1.dp, Color(0xFFCBD5E1)), RoundedCornerShape(16.dp))
-                                        .padding(2.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    val isFwd = busRouteDirection == "forward"
-                                    Surface(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .clickable { busRouteDirection = "forward" },
-                                        color = if (isFwd) Color(0xFF0284C7) else Color.Transparent,
-                                        shape = RoundedCornerShape(14.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = "▶ Chiều đi ($fwdCount trạm)",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isFwd) Color.White else Color(0xFF334155)
-                                            )
-                                        }
-                                    }
-                                    val isBwd = busRouteDirection == "backward"
-                                    Surface(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .clickable { busRouteDirection = "backward" },
-                                        color = if (isBwd) Color(0xFF0284C7) else Color.Transparent,
-                                        shape = RoundedCornerShape(14.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = "◀ Chiều về ($bwdCount trạm)",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isBwd) Color.White else Color(0xFF334155)
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = Color(0xFFEFF6FF),
-                                    border = BorderStroke(1.dp, Color(0xFFBFDBFE)),
-                                    shadowElevation = 2.dp
-                                ) {
-                                    Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                Icon(imageVector = Icons.Default.DirectionsBus, contentDescription = null, tint = Color(0xFF0284C7), modifier = Modifier.size(16.dp))
-                                                Text(
-                                                    text = "$routeName: $routeStartEnd",
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color(0xFF1E40AF),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            IconButton(
-                                                onClick = { selectedBusRoute = null },
-                                                modifier = Modifier.size(20.dp)
-                                            ) {
-                                                Icon(imageVector = Icons.Default.Close, contentDescription = "Bỏ lọc", tint = Color(0xFF64748B), modifier = Modifier.size(14.dp))
-                                            }
-                                        }
-
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = "$routeHours • $routeFare",
-                                                fontSize = 10.sp,
-                                                color = Color(0xFF2563EB),
-                                                fontWeight = FontWeight.Medium
-                                            )
-
-                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Surface(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .clickable { showRouteDetailModal = true },
-                                                    color = Color(0xFF0284C7),
-                                                    shape = RoundedCornerShape(6.dp)
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                                    ) {
-                                                        Icon(imageVector = Icons.Default.FormatListNumbered, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
-                                                        Text(text = "Lịch trình trạm", fontSize = 9.5.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                                                    }
-                                                }
-
-                                                Surface(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .clickable { onNavigate?.invoke("bus-routes") },
-                                                    color = Color.White,
-                                                    border = BorderStroke(1.dp, Color(0xFF0284C7)),
-                                                    shape = RoundedCornerShape(6.dp)
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                                    ) {
-                                                        Icon(imageVector = Icons.Default.AltRoute, contentDescription = null, tint = Color(0xFF0284C7), modifier = Modifier.size(12.dp))
-                                                        Text(text = "Mạng lưới Bus ➔", fontSize = 9.5.sp, color = Color(0xFF0284C7), fontWeight = FontWeight.Bold)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                MapCategory.AQI -> {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        listOf(
-                            "all" to "Tất cả ($aqiSensorsCount)",
-                            "good" to "Tốt (<50)",
-                            "moderate" to "Trung bình (51-100)",
-                            "unhealthy" to "Kém (>100)"
-                        ).forEach { (aqiKey, aqiLabel) ->
-                            val isSel = aqiFilterLevel == aqiKey
-                            Surface(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .clickable { aqiFilterLevel = aqiKey },
-                                shape = RoundedCornerShape(20.dp),
-                                color = if (isSel) Color(0xFFD97706) else Color.White,
-                                border = BorderStroke(0.5.dp, if (isSel) Color(0xFFD97706) else Color(0xFFE2E8F0)),
-                                shadowElevation = 2.dp
-                            ) {
-                                Text(
-                                    text = aqiLabel,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSel) Color.White else OpenCityColors.TextMain
-                                )
-                            }
-                        }
                     }
                 }
             }
         }
 
-        if (pickingTarget == null) Column(
+        if (pickingTarget == null && busJourney == null) Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 12.dp, bottom = if (greenComparison != null || selectedPoint != null) 210.dp else 68.dp),
@@ -1771,12 +1952,17 @@ fun MapScreen(
                 icon = Icons.Default.MyLocation,
                 contentDescription = "Vị trí của bạn",
                 onClick = {
-                    val target = userCoords?.let { LatLng(it.first, it.second) } ?: LatLng(21.0285, 105.8542)
-                    val zoom = if (userCoords != null) 14.5 else 12.0
-                    mapLibreMapRef?.animateCamera(
-                        CameraUpdateFactory.newCameraPosition(pitchedCamera(target, zoom)),
-                        400
-                    )
+                    val coords = userCoords
+                    if (coords != null) {
+                        mapLibreMapRef?.animateCamera(
+                            CameraUpdateFactory.newCameraPosition(
+                                pitchedCamera(LatLng(coords.first, coords.second), 14.5)
+                            ),
+                            400
+                        )
+                    } else {
+                        requestLocationPermissionOrLoad()
+                    }
                 }
             )
             FloatingActionMapButton(
@@ -1790,8 +1976,9 @@ fun MapScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
+                .onSizeChanged { bottomOverlayPx = it.height }
         ) {
-            if (routeLoading || greenComparison != null || routeError != null) {
+            if (routeLoading || greenComparison != null || busJourney != null || routeError != null) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1838,10 +2025,18 @@ fun MapScreen(
                                     onClick = { routeDest?.let { startGreenRouteTo(it, "driving") } },
                                     label = { Text("Xe cộ", fontSize = 11.sp) }
                                 )
+                                FilterChip(
+                                    selected = routeProfile == "bus",
+                                    onClick = { routeDest?.let { startGreenRouteTo(it, "bus") } },
+                                    label = { Text("Xe buýt", fontSize = 11.sp) }
+                                )
                                 IconButton(
                                     onClick = {
                                         routingPanelOpen = false
+                                        routeJob?.cancel()
+                                        routeLoading = false
                                         greenComparison = null
+                                        busJourney = null
                                         routeDest = null
                                         routeError = null
                                         showRouteSteps = false
@@ -1859,11 +2054,107 @@ fun MapScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFF059669))
-                                Text("Đang tính lộ trình không khí sạch nhất...", fontSize = 12.sp, color = OpenCityColors.TextSecondary)
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFF0284C7))
+                                Text("Đang tính lộ trình phù hợp...", fontSize = 12.sp, color = OpenCityColors.TextSecondary)
                             }
                         } else if (routeError != null) {
                             Text(routeError ?: "", fontSize = 12.sp, color = Color(0xFFDC2626))
+                        } else if (routeProfile == "bus" && busJourney != null) {
+                            val journey = busJourney!!
+                            Surface(
+                                color = Color(0xFFEFF6FF),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, Color(0xFFBFDBFE)),
+                                modifier = Modifier.fillMaxWidth().clickable { showRouteSteps = !showRouteSteps }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Surface(color = Color(0xFF0284C7), shape = RoundedCornerShape(8.dp)) {
+                                            Text(
+                                                text = "Tuyến ${journey.routeLabel}",
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = "~${journey.totalMinutes} phút • ${journey.rideStopCount} trạm",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = OpenCityColors.TextMain,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = if (showRouteSteps) "Ẩn" else "Xem trạm",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF0284C7)
+                                        )
+                                    }
+                                    Text(
+                                        text = "${journey.boardStop.name} ➔ ${journey.alightStop.name}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = OpenCityColors.TextMain,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "Đi bộ ${journey.walkToBoard.meters}m ➔ Xe buýt ${journey.busMinutes}' ➔ Đi bộ ${journey.walkToDest.meters}m",
+                                        fontSize = 11.sp,
+                                        color = OpenCityColors.TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            if (showRouteSteps) {
+                                HorizontalDivider()
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 200.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    busJourneySteps(journey, routeOrigin.label, routeDest?.label ?: "điểm đến").forEachIndexed { idx, step ->
+                                        Text("${idx + 1}. $step", fontSize = 11.5.sp, color = OpenCityColors.TextMain)
+                                    }
+                                    journey.legs.forEach { leg ->
+                                        Text(
+                                            text = "Các trạm dừng • Tuyến ${leg.routeNumber}",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = parseHexColor(leg.colorHex, Color(0xFF0284C7)),
+                                            modifier = Modifier.padding(top = 4.dp)
+                                        )
+                                        leg.stops.forEachIndexed { idx, stop ->
+                                            Text(
+                                                text = "${idx + 1}  ${stop.name}",
+                                                fontSize = 11.5.sp,
+                                                color = OpenCityColors.TextMain,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable {
+                                                        mapLibreMapRef?.animateCamera(
+                                                            CameraUpdateFactory.newCameraPosition(pitchedCamera(stop.position, 16.0)),
+                                                            400
+                                                        )
+                                                    }
+                                                    .padding(vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         } else {
                             greenComparison?.let { comp ->
                                 val active = if (greenSelectedMode == "green") comp.greenRoute else comp.fastestRoute
@@ -2026,7 +2317,7 @@ fun MapScreen(
             GreenRoutePlacePickerDialog(
                 api = api,
                 title = if (target == "origin") "Chọn Điểm đi" else "Chọn Điểm đến",
-                userCoords = userCoords ?: (21.0285 to 105.8542),
+                userCoords = userCoords ?: (HANOI_MAP_CENTER.latitude to HANOI_MAP_CENTER.longitude),
                 onDismiss = { pickerTarget = null },
                 onPickOnMap = {
                     pickerTarget = null
@@ -3368,10 +3659,15 @@ private fun GisMapLibreView(
     points: List<GisMapPoint>,
     selectedPoint: GisMapPoint?,
     userCoords: Pair<Double, Double>? = null,
+    userHeading: Float = Float.NaN,
     showAqiZones: Boolean,
     routeCoordinates: List<LatLng> = emptyList(),
     routeColorHex: String = "#16A34A",
     greenComparison: GreenRouteComparison? = null,
+    busJourney: BusJourney? = null,
+    topOverlayPx: Int = 0,
+    bottomOverlayPx: Int = 0,
+    routeProfile: String = "foot",
     greenSelectedMode: String = "green",
     routeOrigin: FacilityRoutePoint? = null,
     routeDest: FacilityRoutePoint? = null,
@@ -3394,6 +3690,9 @@ private fun GisMapLibreView(
     var currentBounds by remember { mutableStateOf<org.maplibre.android.geometry.LatLngBounds?>(null) }
     val markerPointMap = remember { mutableMapOf<Long, GisMapPoint>() }
     val markerClusterMap = remember { mutableMapOf<Long, GisCluster>() }
+    var userMarker by remember { mutableStateOf<Marker?>(null) }
+    var layerEpoch by remember { mutableIntStateOf(0) }
+    val headingBucket = if (userHeading.isNaN()) -1 else (userHeading / 8f).toInt()
 
     fun updateAqiZonesLayer(style: Style) {
         val source = style.getSourceAs<GeoJsonSource>("aqi-zones") ?: return
@@ -3444,8 +3743,9 @@ private fun GisMapLibreView(
 
                 map.setStyle(Style.Builder().fromUri(MAP_STYLE_POSITRON)) { style ->
                     addOpenCity3dBuildings(style)
-                    map.cameraPosition = pitchedCamera(LatLng(21.0285, 105.8542), 14.4)
-                    currentZoom = 14.4
+                    // Zoom xa khi chưa có GPS — tránh cảm giác "đứng giữa Hồ Gươm".
+                    map.cameraPosition = pitchedCamera(HANOI_MAP_CENTER, 11.6)
+                    currentZoom = 11.6
 
                     // Cấu hình Lớp Vùng AQI GeoJSON chuẩn như AirQualityScreen (Đường nét đứt, độ mờ 0.13)
                     val aqiSource = GeoJsonSource("aqi-zones", "{\"type\":\"FeatureCollection\",\"features\":[]}")
@@ -3534,6 +3834,8 @@ private fun GisMapLibreView(
                         }
                     )
 
+                    addBusJourneyLayers(style)
+
                     updateAqiZonesLayer(style)
                     updateBusRouteLayer(style)
 
@@ -3571,6 +3873,10 @@ private fun GisMapLibreView(
 
                 map.addOnMapClickListener { latLng ->
                     val screenPoint = map.projection.toScreenLocation(latLng)
+                    busBadgeLabelAt(map, screenPoint)?.let { label ->
+                        Toast.makeText(context, label, Toast.LENGTH_SHORT).show()
+                        return@addOnMapClickListener true
+                    }
                     val features = map.queryRenderedFeatures(screenPoint, "aqi-zones-fill")
                     if (features.isNotEmpty()) {
                         val id = features[0].getStringProperty("id")
@@ -3638,7 +3944,38 @@ private fun GisMapLibreView(
         }
     }
 
-    LaunchedEffect(visibleClusters, mapLibreMap, routeCoordinates, routeColorHex, userCoords, greenComparison, greenSelectedMode, routeOrigin, routeDest, isPicking) {
+    // Cập nhật vị trí + hướng quay mặt riêng, không clear toàn bộ marker (tránh lag).
+    LaunchedEffect(mapLibreMap, userCoords, headingBucket, isPicking, layerEpoch) {
+        val map = mapLibreMap ?: return@LaunchedEffect
+        if (isPicking || userCoords == null) {
+            userMarker?.remove()
+            userMarker = null
+            return@LaunchedEffect
+        }
+        val (uLat, uLon) = userCoords
+        val iconFactory = IconFactory.getInstance(context)
+        val bitmap = if (userHeading.isNaN()) {
+            createFacilityUserDot(context)
+        } else {
+            createFacilityUserArrow(context, userHeading)
+        }
+        val icon = iconFactory.fromBitmap(bitmap)
+        val existing = userMarker
+        if (existing != null) {
+            existing.position = LatLng(uLat, uLon)
+            existing.icon = icon
+            existing.title = MY_LOCATION_LABEL
+        } else {
+            userMarker = map.addMarker(
+                MarkerOptions()
+                    .position(LatLng(uLat, uLon))
+                    .title(MY_LOCATION_LABEL)
+                    .icon(icon)
+            )
+        }
+    }
+
+    LaunchedEffect(visibleClusters, mapLibreMap, routeCoordinates, routeColorHex, greenComparison, busJourney, routeProfile, greenSelectedMode, routeOrigin, routeDest, isPicking) {
         val map = mapLibreMap ?: return@LaunchedEffect
         val emptyFc = "{\"type\":\"FeatureCollection\",\"features\":[]}"
         val activeGreen = if (isPicking) null else if (greenSelectedMode == "green") greenComparison?.greenRoute else greenComparison?.fastestRoute
@@ -3649,9 +3986,12 @@ private fun GisMapLibreView(
         map.getStyle { style ->
             style.getSourceAs<GeoJsonSource>("green-fastest-source")?.setGeoJson(altGreen?.lineGeoJson ?: emptyFc)
             style.getSourceAs<GeoJsonSource>("green-active-source")?.setGeoJson(activeGreen?.segmentedGeoJson ?: emptyFc)
+            updateBusJourneyLayers(style, if (!isPicking && routeProfile == "bus") busJourney else null)
         }
 
         map.clear()
+        userMarker = null
+        layerEpoch++
         markerPointMap.clear()
         markerClusterMap.clear()
 
@@ -3680,12 +4020,12 @@ private fun GisMapLibreView(
 
         if (isPicking) {
             routeOrigin?.let { o ->
-                if (o.label != "Vị trí của bạn") {
+                if (o.label != MY_LOCATION_LABEL) {
                     map.addMarker(
                         MarkerOptions()
                             .position(LatLng(o.lat, o.lon))
                             .title(o.label)
-                            .icon(iconFactory.fromBitmap(createFacilityBadgeBitmap(context, "ĐI", "#059669", 30)))
+                            .icon(iconFactory.fromBitmap(createRoutePinBitmap(context, RoutePin.ORIGIN)))
                     )
                 }
             }
@@ -3694,29 +4034,51 @@ private fun GisMapLibreView(
                     MarkerOptions()
                         .position(LatLng(d.lat, d.lon))
                         .title(d.label)
-                        .icon(iconFactory.fromBitmap(createFacilityBadgeBitmap(context, "ĐẾN", "#E11D48", 30)))
+                        .icon(iconFactory.fromBitmap(createRoutePinBitmap(context, RoutePin.DESTINATION)))
                 )
             }
             return@LaunchedEffect
         }
 
-        userCoords?.let { (uLat, uLon) ->
-            map.addMarker(
-                MarkerOptions()
-                    .position(LatLng(uLat, uLon))
-                    .title("Vị trí của bạn")
-                    .icon(iconFactory.fromBitmap(createFacilityUserDot(context)))
-            )
+        if (routeProfile == "bus" && busJourney != null && routeDest != null) {
+            // Huy hiệu trạm vẽ bằng layer: nằm trên đường đi và không phải nạp hàng chục marker.
+            val badges = mutableListOf<BusBadge>()
+            fun add(position: LatLng, key: String, bitmap: Bitmap, title: String, snippet: String) {
+                val label = if (snippet.isBlank()) title else "$title • $snippet"
+                badges.add(BusBadge(position, key, bitmap, label))
+            }
+            fun pin(position: LatLng, pin: RoutePin, title: String, snippet: String = "") =
+                add(position, "bus-pin-${pin.name}", createRoutePinBitmap(context, pin), title, snippet)
+            busJourney.legs.forEachIndexed { legIndex, leg ->
+                // Trạm trung gian giữ số thứ tự để biết còn bao nhiêu trạm
+                leg.stops.forEachIndexed { idx, stop ->
+                    if (idx > 0 && idx < leg.stops.lastIndex) {
+                        add(stop.position, "bus-stop-$idx-${leg.colorHex}", createFacilityBadgeBitmap(context, "$idx", leg.colorHex, 20),
+                            stop.name, "Trạm dừng • Tuyến ${leg.routeNumber}")
+                    }
+                }
+                if (legIndex > 0) {
+                    pin(leg.stops.first().position, RoutePin.TRANSFER, leg.stops.first().name, "Đổi sang tuyến ${leg.routeNumber}")
+                }
+            }
+            routeOrigin?.let { o ->
+                if (o.label != MY_LOCATION_LABEL) pin(LatLng(o.lat, o.lon), RoutePin.ORIGIN, o.label, "Điểm đi")
+            }
+            pin(busJourney.boardStop.position, RoutePin.BOARD, busJourney.boardStop.name, "Đón tuyến ${busJourney.legs.first().routeNumber}")
+            pin(busJourney.alightStop.position, RoutePin.ALIGHT, busJourney.alightStop.name, "Xuống tuyến ${busJourney.legs.last().routeNumber}")
+            pin(LatLng(routeDest.lat, routeDest.lon), RoutePin.DESTINATION, routeDest.label, "Điểm đến")
+            map.getStyle { setBusBadges(it, badges) }
+            return@LaunchedEffect
         }
 
         if (greenComparison != null && routeDest != null) {
             routeOrigin?.let { o ->
-                if (o.label != "Vị trí của bạn") {
+                if (o.label != MY_LOCATION_LABEL) {
                     map.addMarker(
                         MarkerOptions()
                             .position(LatLng(o.lat, o.lon))
                             .title(o.label)
-                            .icon(iconFactory.fromBitmap(createFacilityBadgeBitmap(context, "ĐI", "#059669", 30)))
+                            .icon(iconFactory.fromBitmap(createRoutePinBitmap(context, RoutePin.ORIGIN)))
                     )
                 }
             }
@@ -3724,7 +4086,7 @@ private fun GisMapLibreView(
                 MarkerOptions()
                     .position(LatLng(routeDest.lat, routeDest.lon))
                     .title(routeDest.label)
-                    .icon(iconFactory.fromBitmap(createFacilityBadgeBitmap(context, "ĐẾN", "#E11D48", 32)))
+                    .icon(iconFactory.fromBitmap(createRoutePinBitmap(context, RoutePin.DESTINATION)))
             )
             return@LaunchedEffect
         }
@@ -3740,10 +4102,10 @@ private fun GisMapLibreView(
                         createBusMarkerBitmap(context, isOrigin = isOrigin, isDestination = isDest)
                     }
                     GisLayer.AQI_SENSORS -> createAqiMarkerBitmap(context, pt.aqiValue)
-                    GisLayer.PARKING -> createFacilityBadgeBitmap(context, "P", "#0284C7", 24)
-                    GisLayer.EDUCATION -> createFacilityBadgeBitmap(context, "TH", "#4F46E5", 24)
-                    GisLayer.HEALTHCARE -> createFacilityBadgeBitmap(context, "+", "#E11D48", 24)
-                    GisLayer.TOURISM -> createFacilityBadgeBitmap(context, "DL", "#BE123C", 24)
+                    GisLayer.PARKING -> createIconBadgeBitmap(context, GisLayer.PARKING.icon, "#0284C7", 26)
+                    GisLayer.EDUCATION -> createIconBadgeBitmap(context, GisLayer.EDUCATION.icon, "#4F46E5", 26)
+                    GisLayer.HEALTHCARE -> createIconBadgeBitmap(context, GisLayer.HEALTHCARE.icon, "#E11D48", 26)
+                    GisLayer.TOURISM -> createIconBadgeBitmap(context, GisLayer.TOURISM.icon, "#BE123C", 26)
                 }
             } else {
                 createClusterMarkerBitmap(context, cluster.count, cluster.layer, cluster.hasAlert)
@@ -3795,6 +4157,20 @@ private fun GisMapLibreView(
         )
     }
 
+    val latestTopPx by rememberUpdatedState(topOverlayPx)
+    val latestBottomPx by rememberUpdatedState(bottomOverlayPx)
+    LaunchedEffect(mapLibreMap, busJourney) {
+        val map = mapLibreMap ?: return@LaunchedEffect
+        val journey = busJourney
+        if (journey == null) {
+            if (greenComparison == null) map.setPadding(0, 0, 0, 0)
+            return@LaunchedEffect
+        }
+        delay(250) // chờ bảng kết quả đo xong chiều cao
+        val margin = (20 * context.resources.displayMetrics.density).toInt()
+        map.fitRouteBetween(journey.allPoints, topPx = latestTopPx + margin, bottomPx = latestBottomPx + margin)
+    }
+
     LaunchedEffect(selectedPoint) {
         val map = mapLibreMap ?: return@LaunchedEffect
         selectedPoint?.let { pt ->
@@ -3829,6 +4205,8 @@ private fun createBusMarkerBitmap(
     isOrigin: Boolean = false,
     isDestination: Boolean = false
 ): Bitmap {
+    if (isOrigin) return createRoutePinBitmap(context, RoutePin.ORIGIN)
+    if (isDestination) return createRoutePinBitmap(context, RoutePin.DESTINATION)
     val density = context.resources.displayMetrics.density
     val size = (30 * density).toInt()
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -3841,11 +4219,7 @@ private fun createBusMarkerBitmap(
     }
     canvas.drawCircle(center, center + 1.2f * density, 12f * density, shadowPaint)
 
-    val bgColor = when {
-        isOrigin -> 0xFF059669.toInt()
-        isDestination -> 0xFFDC2626.toInt()
-        else -> 0xFF1D4ED8.toInt()
-    }
+    val bgColor = 0xFF1D4ED8.toInt()
 
     val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -3860,19 +4234,7 @@ private fun createBusMarkerBitmap(
     }
     canvas.drawCircle(center, center, 11f * density, strokePaint)
 
-    if (isOrigin || isDestination) {
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.WHITE
-            textSize = 12f * density
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            textAlign = Paint.Align.CENTER
-        }
-        val badge = if (isOrigin) "A" else "B"
-        val yPos = center - (textPaint.descent() + textPaint.ascent()) / 2f
-        canvas.drawText(badge, center, yPos, textPaint)
-    } else {
-        drawBusSilhouette(canvas, center, center, density, bgColor)
-    }
+    drawBusSilhouette(canvas, center, center, density, bgColor)
 
     return bitmap
 }

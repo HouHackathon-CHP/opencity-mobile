@@ -15,13 +15,25 @@
 @file:Suppress("DEPRECATION")
 package org.houhackathon.opencity
 
+import androidx.compose.ui.graphics.vector.VectorPath
+import androidx.compose.ui.graphics.vector.VectorGroup
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -29,6 +41,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Looper
+import android.view.Surface
+import android.view.WindowManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -186,10 +200,12 @@ internal fun distanceToRouteMeters(lat: Double, lon: Double, polyline: List<LatL
 @Composable
 internal fun LiveLocationTracker(
     enabled: Boolean,
+    onGpsBearingUpdate: ((Float) -> Unit)? = null,
     onLocationUpdate: (Double, Double) -> Unit
 ) {
     val context = LocalContext.current
     val latestOnUpdate by rememberUpdatedState(onLocationUpdate)
+    val latestBearing by rememberUpdatedState(onGpsBearingUpdate)
 
     DisposableEffect(enabled) {
         if (!enabled) return@DisposableEffect onDispose {}
@@ -201,6 +217,9 @@ internal fun LiveLocationTracker(
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
                 latestOnUpdate(location.latitude, location.longitude)
+                if (location.hasBearing() && location.speed >= 0.8f) {
+                    latestBearing?.invoke(location.bearing)
+                }
             }
             @Deprecated("Deprecated in Java")
             override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
@@ -219,6 +238,74 @@ internal fun LiveLocationTracker(
         onDispose {
             runCatching { lm.removeUpdates(listener) }
         }
+    }
+}
+
+/** La bàn thiết bị → hướng quay mặt (độ, 0 = Bắc, theo chiều kim đồng hồ). */
+@Composable
+internal fun DeviceHeadingTracker(
+    enabled: Boolean,
+    onHeading: (Float) -> Unit
+) {
+    val context = LocalContext.current
+    val latestOnHeading by rememberUpdatedState(onHeading)
+
+    DisposableEffect(enabled) {
+        if (!enabled) return@DisposableEffect onDispose {}
+        val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            ?: return@DisposableEffect onDispose {}
+        val rotation = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+            ?: sm.getDefaultSensor(Sensor.TYPE_ORIENTATION)
+            ?: return@DisposableEffect onDispose {}
+
+        val rotationMatrix = FloatArray(9)
+        val orientation = FloatArray(3)
+        var lastSent = Float.NaN
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                val heading = if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
+                    SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
+                    val display = (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
+                        ?.defaultDisplay?.rotation ?: Surface.ROTATION_0
+                    val axisX: Int
+                    val axisY: Int
+                    when (display) {
+                        Surface.ROTATION_90 -> {
+                            axisX = SensorManager.AXIS_Y
+                            axisY = SensorManager.AXIS_MINUS_X
+                        }
+                        Surface.ROTATION_180 -> {
+                            axisX = SensorManager.AXIS_MINUS_X
+                            axisY = SensorManager.AXIS_MINUS_Y
+                        }
+                        Surface.ROTATION_270 -> {
+                            axisX = SensorManager.AXIS_MINUS_Y
+                            axisY = SensorManager.AXIS_X
+                        }
+                        else -> {
+                            axisX = SensorManager.AXIS_X
+                            axisY = SensorManager.AXIS_Y
+                        }
+                    }
+                    val remapped = FloatArray(9)
+                    SensorManager.remapCoordinateSystem(rotationMatrix, axisX, axisY, remapped)
+                    SensorManager.getOrientation(remapped, orientation)
+                    Math.toDegrees(orientation[0].toDouble()).toFloat()
+                } else {
+                    event.values[0]
+                }
+                val normalized = ((heading % 360f) + 360f) % 360f
+                if (lastSent.isNaN() || kotlin.math.abs(normalized - lastSent) >= 6f ||
+                    kotlin.math.abs(normalized - lastSent) >= 354f
+                ) {
+                    lastSent = normalized
+                    latestOnHeading(normalized)
+                }
+            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        sm.registerListener(listener, rotation, SensorManager.SENSOR_DELAY_UI)
+        onDispose { sm.unregisterListener(listener) }
     }
 }
 
@@ -615,7 +702,7 @@ internal fun FacilityMapView(
                     MarkerOptions()
                         .position(LatLng(orig.lat, orig.lon))
                         .title("Điểm đầu: ${orig.label}")
-                        .icon(iconFactory.fromBitmap(createFacilityBadgeBitmap(context, "A", "#16A34A", 36)))
+                        .icon(iconFactory.fromBitmap(createRoutePinBitmap(context, RoutePin.ORIGIN)))
                 )
             }
         }
@@ -624,7 +711,7 @@ internal fun FacilityMapView(
                 MarkerOptions()
                     .position(LatLng(dest.lat, dest.lon))
                     .title("Điểm cuối: ${dest.label}")
-                    .icon(iconFactory.fromBitmap(createFacilityBadgeBitmap(context, "B", "#DC2626", 36)))
+                    .icon(iconFactory.fromBitmap(createRoutePinBitmap(context, RoutePin.DESTINATION)))
             )
         }
 
@@ -639,7 +726,7 @@ internal fun FacilityMapView(
                 MarkerOptions()
                     .position(pos)
                     .title(item.optString("name"))
-                    .icon(iconFactory.fromBitmap(createFacilityBadgeBitmap(context, meta.shortBadge, meta.hex, 30)))
+                    .icon(iconFactory.fromBitmap(createIconBadgeBitmap(context, meta.icon, meta.hex, 30)))
             )
             itemByPos.add(pos to item)
         }
@@ -1130,7 +1217,8 @@ internal fun FacilityRoutePlannerCard(
             ) {
                 listOf(
                     Triple("driving", "Ô tô / Xe máy", Icons.Default.DirectionsCar),
-                    Triple("foot", "Đi bộ", Icons.Default.DirectionsWalk)
+                    Triple("foot", "Đi bộ", Icons.Default.DirectionsWalk),
+                    Triple("bus", "Xe buýt", Icons.Default.DirectionsBus)
                 ).forEach { (key, label, icon) ->
                     val selected = profile == key
                     FilterChip(
@@ -1394,6 +1482,56 @@ internal fun FacilityDetailDialog(
     }
 }
 
+/** Marker hình tròn có icon ở giữa, thay cho các nhãn chữ trên bản đồ. */
+internal fun createIconBadgeBitmap(context: Context, icon: ImageVector, hexColor: String, dpSize: Int): Bitmap {
+    val density = context.resources.displayMetrics.density
+    val size = (dpSize * density).toInt()
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val radius = size / 2f
+
+    canvas.drawCircle(radius, radius, radius - 2f * density, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.parseColor(hexColor)
+    })
+    canvas.drawCircle(radius, radius, radius - 2f * density, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * density
+        color = android.graphics.Color.WHITE
+    })
+
+    val iconSize = size * 0.58f
+    canvas.translate((size - iconSize) / 2f, (size - iconSize) / 2f)
+    canvas.scale(iconSize / icon.viewportWidth, iconSize / icon.viewportHeight)
+    drawVectorGroup(canvas, icon.root, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE })
+    return bitmap
+}
+
+private fun drawVectorGroup(canvas: Canvas, group: VectorGroup, paint: Paint) {
+    for (node in group) {
+        when (node) {
+            is VectorGroup -> drawVectorGroup(canvas, node, paint)
+            is VectorPath -> {
+                val path = PathParser().addPathNodes(node.pathData).toPath().asAndroidPath()
+                if (node.pathFillType == PathFillType.EvenOdd) path.fillType = Path.FillType.EVEN_ODD
+                // Một số icon Material có path nền trong suốt, bỏ qua để không tô kín cả hình
+                if (node.fill != null && node.fillAlpha > 0f) canvas.drawPath(path, paint)
+            }
+        }
+    }
+}
+
+/** Các mốc trên một lộ trình: dùng chung icon và màu ở mọi bản đồ. */
+internal enum class RoutePin(val icon: ImageVector, val hex: String, val dpSize: Int) {
+    ORIGIN(Icons.Default.TripOrigin, "#059669", 30),
+    DESTINATION(Icons.Default.Flag, "#E11D48", 34),
+    BOARD(Icons.Default.DirectionsBus, "#0369A1", 36),
+    ALIGHT(Icons.AutoMirrored.Filled.DirectionsWalk, "#D97706", 36),
+    TRANSFER(Icons.Default.SwapHoriz, "#7C3AED", 34)
+}
+
+internal fun createRoutePinBitmap(context: Context, pin: RoutePin): Bitmap =
+    createIconBadgeBitmap(context, pin.icon, pin.hex, pin.dpSize)
+
 internal fun createFacilityBadgeBitmap(context: Context, text: String, hexColor: String, dpSize: Int): Bitmap {
     val density = context.resources.displayMetrics.density
     val size = (dpSize * density).toInt()
@@ -1433,4 +1571,50 @@ internal fun createFacilityUserDot(context: Context): Bitmap {
         color = android.graphics.Color.parseColor("#2563EB")
     })
     return bitmap
+}
+
+/** Chấm xanh + mũi tên hướng quay mặt. bearingDegrees: 0 = Bắc, theo chiều kim đồng hồ. */
+internal fun createFacilityUserArrow(context: Context, bearingDegrees: Float): Bitmap {
+    val density = context.resources.displayMetrics.density
+    val size = (40 * density).toInt()
+    val base = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(base)
+    val cx = size / 2f
+    val cy = size / 2f
+
+    // Vòng sáng ngoài
+    canvas.drawCircle(cx, cy, 12f * density, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.argb(70, 37, 99, 235)
+    })
+    canvas.drawCircle(cx, cy, 8f * density, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+    })
+    canvas.drawCircle(cx, cy, 5.5f * density, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.parseColor("#2563EB")
+    })
+
+    // Mũi tên hướng Bắc của bitmap (sẽ xoay theo bearing)
+    val tipY = cy - 17f * density
+    val arrow = Path().apply {
+        moveTo(cx, tipY)
+        lineTo(cx - 6.5f * density, cy - 5f * density)
+        lineTo(cx, cy - 8f * density)
+        lineTo(cx + 6.5f * density, cy - 5f * density)
+        close()
+    }
+    canvas.drawPath(arrow, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.parseColor("#1D4ED8")
+        style = Paint.Style.FILL
+    })
+    canvas.drawPath(arrow, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f * density
+    })
+
+    if (bearingDegrees.isNaN()) return base
+    val matrix = Matrix().apply { postRotate(bearingDegrees, cx, cy) }
+    return Bitmap.createBitmap(base, 0, 0, size, size, matrix, true).also {
+        if (it !== base) base.recycle()
+    }
 }

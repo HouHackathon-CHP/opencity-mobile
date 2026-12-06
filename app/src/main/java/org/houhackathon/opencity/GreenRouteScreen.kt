@@ -59,10 +59,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
 import org.maplibre.android.MapLibre
 import org.maplibre.android.annotations.IconFactory
 import org.maplibre.android.annotations.Marker
@@ -512,28 +521,52 @@ internal suspend fun computeGreenRouteComparison(
     )
 }
 
+private val nominatimClient = OkHttpClient.Builder()
+    .connectTimeout(3, TimeUnit.SECONDS)
+    .readTimeout(4, TimeUnit.SECONDS)
+    .callTimeout(5, TimeUnit.SECONDS)
+    .build()
+
+private val nominatimCache = ConcurrentHashMap<String, List<FacilityRoutePoint>>()
+
 internal suspend fun searchNominatimPlaces(query: String): List<FacilityRoutePoint> = withContext(Dispatchers.IO) {
-    val trimmed = query.trim()
+    val trimmed = query.trim().lowercase()
     if (trimmed.length < 2) return@withContext emptyList()
+    nominatimCache[trimmed]?.let { return@withContext it }
+
     val encoded = URLEncoder.encode(trimmed, "UTF-8")
-    val url = "https://nominatim.openstreetmap.org/search?format=json&limit=6&countrycodes=vn&q=$encoded"
+    val url = "https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=vn&q=$encoded"
+    val req = Request.Builder().url(url).header("User-Agent", "OpenCity-Android/1.0").build()
+    val call = nominatimClient.newCall(req)
     try {
-        val req = Request.Builder().url(url).header("User-Agent", "OpenCity-Android/1.0").build()
-        facilityRoutingClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return@withContext emptyList()
-            val body = resp.body?.string().orEmpty()
-            val arr = JSONArray(body)
-            return@withContext buildList {
-                for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    val lat = obj.optString("lat").toDoubleOrNull() ?: continue
-                    val lon = obj.optString("lon").toDoubleOrNull() ?: continue
-                    val display = obj.optString("display_name")
-                    val shortTitle = display.substringBefore(",").ifBlank { display }
-                    add(FacilityRoutePoint(shortTitle, lat, lon, display))
+        val body = suspendCancellableCoroutine<String?> { cont ->
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resume(null)
                 }
+                override fun onResponse(call: Call, response: Response) {
+                    response.use { resp ->
+                        val text = if (resp.isSuccessful) resp.body?.string() else null
+                        if (cont.isActive) cont.resume(text)
+                    }
+                }
+            })
+        } ?: return@withContext emptyList()
+
+        val arr = JSONArray(body)
+        val result = buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val lat = obj.optString("lat").toDoubleOrNull() ?: continue
+                val lon = obj.optString("lon").toDoubleOrNull() ?: continue
+                val display = obj.optString("display_name")
+                val shortTitle = display.substringBefore(",").ifBlank { display }
+                add(FacilityRoutePoint(shortTitle, lat, lon, display))
             }
         }
+        if (result.isNotEmpty()) nominatimCache[trimmed] = result
+        result
     } catch (_: Exception) {
         emptyList()
     }
@@ -554,8 +587,9 @@ fun GreenRouteScreen(
 
     var stations by remember { mutableStateOf<List<AqiStationSample>>(emptyList()) }
     var userCoords by remember { mutableStateOf(21.0285 to 105.8542) }
+    var hasRealGps by remember { mutableStateOf(false) }
     var originPoint by remember {
-        mutableStateOf(FacilityRoutePoint("Vị trí của bạn", 21.0285, 105.8542, "Trung tâm Hà Nội"))
+        mutableStateOf(FacilityRoutePoint("Trung tâm Hà Nội", 21.0285, 105.8542, "Mặc định khi chưa có GPS"))
     }
     var destPoint by remember { mutableStateOf<FacilityRoutePoint?>(null) }
     var profile by remember { mutableStateOf("foot") } // "foot" | "driving"
@@ -575,10 +609,11 @@ fun GreenRouteScreen(
 
     LiveLocationTracker(enabled = true) { newLat, newLon ->
         userCoords = newLat to newLon
+        hasRealGps = true
         val comp = comparison
         val dest = destPoint
-        if (originPoint.label == "Vị trí của bạn") {
-            originPoint = originPoint.copy(lat = newLat, lon = newLon)
+        if (originPoint.label == "Vị trí của bạn" || originPoint.label == "Trung tâm Hà Nội") {
+            originPoint = FacilityRoutePoint("Vị trí của bạn", newLat, newLon, "Vị trí của bạn")
         }
         if (comp != null && dest != null && originPoint.label == "Vị trí của bạn" && !loading && !rerouting) {
             val activeRoute = if (selectedMode == "green") comp.greenRoute else comp.fastestRoute
@@ -613,6 +648,7 @@ fun GreenRouteScreen(
                 val loc = resolveFacilityLocation(context)
                 if (loc != null) {
                     userCoords = loc
+                    hasRealGps = true
                     originPoint = FacilityRoutePoint("Vị trí của bạn", loc.first, loc.second, "Vị trí của bạn")
                 }
             }
@@ -623,6 +659,7 @@ fun GreenRouteScreen(
         val loc = resolveFacilityLocation(context)
         if (loc != null) {
             userCoords = loc
+            hasRealGps = true
             originPoint = FacilityRoutePoint("Vị trí của bạn", loc.first, loc.second, "Vị trí của bạn")
         }
         try {
@@ -1796,16 +1833,16 @@ private fun GreenRouteMapView(
             map.addMarker(MarkerOptions().position(LatLng(userCoords.first, userCoords.second)).title("Vị trí của tôi").icon(userIcon))
         }
         if (pickingTarget != "origin" && origin.label != "Vị trí của bạn") {
-            val startIcon = iconFactory.fromBitmap(createFacilityBadgeBitmap(context, "ĐI", "#059669", 36))
+            val startIcon = iconFactory.fromBitmap(createRoutePinBitmap(context, RoutePin.ORIGIN))
             map.addMarker(MarkerOptions().position(LatLng(origin.lat, origin.lon)).title(origin.label).icon(startIcon))
         } else if (pickingTarget != "origin" && comparison == null) {
-            val startIcon = iconFactory.fromBitmap(createFacilityBadgeBitmap(context, "ĐI", "#059669", 36))
+            val startIcon = iconFactory.fromBitmap(createRoutePinBitmap(context, RoutePin.ORIGIN))
             map.addMarker(MarkerOptions().position(LatLng(origin.lat, origin.lon)).title(origin.label).icon(startIcon))
         }
 
         if (pickingTarget != "dest") {
             dest?.let { d ->
-                val endIcon = iconFactory.fromBitmap(createFacilityBadgeBitmap(context, "ĐẾN", "#E11D48", 36))
+                val endIcon = iconFactory.fromBitmap(createRoutePinBitmap(context, RoutePin.DESTINATION))
                 map.addMarker(MarkerOptions().position(LatLng(d.lat, d.lon)).title(d.label).icon(endIcon))
             }
         }

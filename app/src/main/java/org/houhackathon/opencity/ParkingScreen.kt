@@ -1211,7 +1211,7 @@ private fun ParkingMapView(
                     MarkerOptions()
                         .position(LatLng(orig.lat, orig.lon))
                         .title("Điểm đầu: ${orig.label}")
-                        .icon(iconFactory.fromBitmap(createRouteEndpointBitmap(context, "A", "#16A34A")))
+                        .icon(iconFactory.fromBitmap(createRoutePinBitmap(context, RoutePin.ORIGIN)))
                 )
             }
         }
@@ -1220,7 +1220,7 @@ private fun ParkingMapView(
                 MarkerOptions()
                     .position(LatLng(dest.lat, dest.lon))
                     .title("Điểm cuối: ${dest.label}")
-                    .icon(iconFactory.fromBitmap(createRouteEndpointBitmap(context, "B", "#DC2626")))
+                    .icon(iconFactory.fromBitmap(createRoutePinBitmap(context, RoutePin.DESTINATION)))
             )
         }
 
@@ -2048,32 +2048,6 @@ private fun RoutePointPickerDialog(
             }
         }
     }
-}
-
-private fun createRouteEndpointBitmap(context: Context, letter: String, hexColor: String): Bitmap {
-    val density = context.resources.displayMetrics.density
-    val size = (36 * density).toInt()
-    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-    val radius = size / 2f
-
-    canvas.drawCircle(radius, radius, radius - 2f * density, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.parseColor(hexColor)
-    })
-    canvas.drawCircle(radius, radius, radius - 2f * density, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2.5f * density
-        color = android.graphics.Color.WHITE
-    })
-    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.WHITE
-        textSize = 15f * density
-        typeface = Typeface.DEFAULT_BOLD
-        textAlign = Paint.Align.CENTER
-    }
-    val yPos = radius - (textPaint.descent() + textPaint.ascent()) / 2f
-    canvas.drawText(letter, radius, yPos, textPaint)
-    return bitmap
 }
 
 private fun createParkingPinBitmap(context: Context, hexColor: String): Bitmap {

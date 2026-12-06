@@ -61,7 +61,7 @@ Dự án là một nguyên mẫu mã nguồn mở sử dụng nhận diện riê
 
 ## Mở và Chạy trong Android Studio <a id="cai-dat"></a>
 
-Project dùng **Gradle 8.11.1**; trong **Settings -> Build, Execution, Deployment -> Build Tools -> Gradle**, chọn **Gradle JDK 21** (ví dụ Temurin 21 — không dùng JDK 25). `.idea` là cấu hình riêng của máy, không commit.
+Project dùng **Gradle 8.11.1**; trong **Settings -> Build, Execution, Deployment -> Build Tools -> Gradle**, chọn **Gradle JDK 21** (ví dụ Temurin 21 — không dùng JDK 25). `.idea` và `local.properties` là cấu hình riêng của máy, không commit. Đừng ghi `org.gradle.java.home` trỏ vào đường dẫn máy bạn vào `gradle.properties` của repo — nếu cần thì ghi vào `%USERPROFILE%\.gradle\gradle.properties`.
 
 1. Mở thư mục gốc repo `opencity-mobile` bằng **Android Studio**, chọn Gradle project `OpenCity`, cấu hình chạy `app` và Android emulator.
 2. Khởi chạy `dxos-core` + `opencity-backend` ở thư mục anh em `opencity-backend`:
@@ -99,9 +99,11 @@ Tệp APK đầu ra nằm tại `app/build/outputs/apk/debug/app-debug.apk`. Đ�
 Mặc định bản `debug` gọi `http://localhost:8081` (Keycloak) và `http://127.0.0.1:8000` (Gateway) qua `adb reverse`. Có thể ghi đè trong `local.properties` (không commit):
 
 ```properties
-IDENTITY_URL=https://identity.example.org
-GATEWAY_URL=https://api.example.org
+GATEWAY_URL=https://opencity.id.vn
+IDENTITY_URL=https://opencity.id.vn/kc
 ```
+
+App tự ghép `/api/opencity/...` và `/realms/dxos/...`. Client Android là `dxos-mobile`, redirect `opencity://auth` — không dán nguyên URL đăng nhập của web.
 
 Bản `release` chặn HTTP cleartext; trước khi phát hành cần cấu hình HTTPS công khai và redirect OIDC tương ứng. Bản demo dùng raster tiles OpenStreetMap; khi triển khai thực tế cần tile server phù hợp với lưu lượng.
 
