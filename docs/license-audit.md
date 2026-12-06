@@ -1,3 +1,17 @@
+<!-- Copyright 2026 HouHackathon-CHP
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License. -->
+
 # Kiểm tra giấy phép nguồn mở (License Review)
 
 Ngày rà soát: 2026-12-04.
@@ -30,4 +44,5 @@ Mã nguồn gốc của `opencity-mobile` được phát hành theo giấy phép
 
 - **Không phụ thuộc Google Play Services độc quyền**: Ứng dụng dùng `AppAuth` (OIDC chuẩn mở) kết nối Keycloak và `MapLibre Native` cho bản đồ, không dùng Google Maps SDK hay Firebase SDK.
 - **Dữ liệu bản đồ**: Khi cấu hình tile server từ OpenStreetMap, cần hiển thị ghi công `© OpenStreetMap contributors` theo giấy phép dữ liệu mở **ODbL**.
+- **Dịch vụ bên thứ ba**: Chỉ đường dùng máy chủ demo cộng đồng `routing.openstreetmap.de` (OSRM, dữ liệu © OpenStreetMap contributors, ODbL). Máy chủ này không có cam kết dịch vụ cho sản phẩm vận hành thật; khi triển khai chính thức cần tự dựng OSRM/Valhalla hoặc dùng nhà cung cấp có SLA. Nền bản đồ dùng OpenFreeMap/OpenStreetMap và hiển thị ghi công theo điều khoản của họ.
 - **Rà soát khi nâng cấp**: Khi thêm mới hoặc nâng cấp dependency trong `app/build.gradle.kts`, cần kiểm tra lại giấy phép trước khi hợp nhất PR.
