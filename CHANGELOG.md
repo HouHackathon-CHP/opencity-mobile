@@ -7,6 +7,10 @@ và dự án này tuân thủ [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Chưa phát hành
 
+### Đã sửa
+- **map**: stop pulling the camera back to the user after they pan or zoom - Nguyễn Hà Phương ([@ourstorycomic](https://github.com/ourstorycomic)) in [4c4aff3](https://github.com/HouHackathon-CHP/opencity-mobile/commit/4c4aff37c2769d6065144fb0cf588ac613233ab3)
+## [1.1.0] - 2026-12-06
+
 ### Bảo trì
 - **brand**: thiết kế logo - Nguyễn Hà Phương ([@ourstorycomic](https://github.com/ourstorycomic)) in [e9a23f7](https://github.com/HouHackathon-CHP/opencity-mobile/commit/e9a23f7ac13c52cc82395bc296b3528058d028d4)
 - **license**: add license - Nguyễn Hà Phương ([@ourstorycomic](https://github.com/ourstorycomic)) in [edb0619](https://github.com/HouHackathon-CHP/opencity-mobile/commit/edb0619dcb8b1cb94ff5652c6c1dd9c5d0597557)
@@ -16,6 +20,7 @@ và dự án này tuân thủ [Semantic Versioning](https://semver.org/spec/v2.0
 - Merge pull request #23 from HouHackathon-CHP/feat/green-route - Nguyễn Hà Phương ([@ourstorycomic](https://github.com/ourstorycomic)) in [d719806](https://github.com/HouHackathon-CHP/opencity-mobile/commit/d7198065e892109283d4980dae86309b18a11060)
 
 ### Tài liệu
+- **changelog**: update CHANGELOG.md [skip ci] - github-actions[bot] in [513112b](https://github.com/HouHackathon-CHP/opencity-mobile/commit/513112bc2fdac23d107b24ef3521dca5b8bd0a8b)
 - **license**: document third-party routing service - Nguyễn Hà Phương ([@ourstorycomic](https://github.com/ourstorycomic)) in [45d267a](https://github.com/HouHackathon-CHP/opencity-mobile/commit/45d267a9bcd2e8d37e8d64041fa6601321bc4575)
 - **changelog**: update CHANGELOG.md [skip ci] - github-actions[bot] in [3e18981](https://github.com/HouHackathon-CHP/opencity-mobile/commit/3e1898131f9ee0caff86abfbebe249746bd7ccf4)
 - **legal**: add Apache-2.0 NOTICE file - Nguyễn Hà Phương ([@ourstorycomic](https://github.com/ourstorycomic)) in [4fb9594](https://github.com/HouHackathon-CHP/opencity-mobile/commit/4fb9594e9813d2c4433956fcaac2fe052f97dacc)
