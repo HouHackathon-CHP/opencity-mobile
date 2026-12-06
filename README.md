@@ -60,4 +60,6 @@ Bản đồ hiển thị các phản ánh của tài khoản đang đăng nhập
 
 ## Công nghệ và giấy phép
 
-Ứng dụng dùng Kotlin, Jetpack Compose, Android Gradle Plugin, AppAuth, OkHttp và MapLibre Native Android. [MIT](LICENSE) là giấy phép mặc định của repo. Các tệp ghi Apache-2.0 và Gradle Wrapper có [toàn văn giấy phép Apache-2.0](LICENSES/Apache-2.0.txt) kèm theo. Dữ liệu và máy chủ tile tuân theo [ghi công và điều kiện của OpenStreetMap](https://www.openstreetmap.org/copyright).
+[MIT](LICENSE) là giấy phép của mã Android do nhóm viết. Các tệp ghi Apache-2.0 và Gradle Wrapper 8.11.1 có [toàn văn Apache-2.0](LICENSES/Apache-2.0.txt) kèm theo. Kotlin, AndroidX/Jetpack Compose, AppAuth và OkHttp dùng Apache-2.0. MapLibre Native dùng BSD-2-Clause và giữ thông báo riêng của các thư viện nhúng. Các phiên bản trực tiếp nằm trong Gradle. [Khai báo build](app/build.gradle.kts) · [Thông báo MapLibre Native Android](https://github.com/maplibre/maplibre-native/blob/android-v11.6.1/platform/android/LICENSE.md).
+
+Các màn hình bản đồ dùng style OpenFreeMap Positron, với ghi công OpenMapTiles và dữ liệu OpenStreetMap. [OpenFreeMap](https://openfreemap.org/#attribution) · [Điều kiện OpenStreetMap](https://www.openstreetmap.org/copyright).
