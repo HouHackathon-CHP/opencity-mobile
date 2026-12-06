@@ -317,6 +317,12 @@ private fun routeFitPoints(coords: List<LatLng>, origin: LatLng, dest: LatLng): 
     return if (onRoute.size >= 2) onRoute else listOf(origin, dest)
 }
 
+/** Zoom vào vị trí xuất phát (người dùng), chừa chỗ cho bảng phía trên và bảng kết quả phía dưới. */
+private fun MapLibreMap.focusOnStart(start: LatLng, topPx: Int, bottomPx: Int) {
+    setPadding(0, topPx, 0, bottomPx)
+    animateCamera(CameraUpdateFactory.newCameraPosition(pitchedCamera(start, 16.2)), 800)
+}
+
 private fun MapLibreMap.fitRouteBetween(points: List<LatLng>, topPx: Int, bottomPx: Int) {
     if (points.size < 2) return
     val bounds = LatLngBounds.Builder().apply { points.forEach { include(it) } }.build()
@@ -669,7 +675,7 @@ fun MapScreen(
     }
     var routeDest by remember { mutableStateOf<FacilityRoutePoint?>(null) }
     var locationPermissionAsked by remember { mutableStateOf(false) }
-    var routeProfile by remember { mutableStateOf("foot") } // "foot" | "driving" | "bus"
+    var routeProfile by remember { mutableStateOf("bus") } // "foot" | "driving" | "bus"
     var greenComparison by remember { mutableStateOf<GreenRouteComparison?>(null) }
     var busJourney by remember { mutableStateOf<BusJourney?>(null) }
     var routeJob by remember { mutableStateOf<Job?>(null) }
@@ -830,7 +836,7 @@ fun MapScreen(
         if (currentCategory == MapCategory.BUS) {
             if (dest != null && busJourney == null) startGreenRouteTo(dest, "bus") else routeProfile = "bus"
         } else if (dest == null) {
-            routeProfile = "foot"
+            routeProfile = "bus"
         }
     }
 
@@ -2024,6 +2030,11 @@ fun MapScreen(
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 FilterChip(
+                                    selected = routeProfile == "bus",
+                                    onClick = { routeDest?.let { startGreenRouteTo(it, "bus") } },
+                                    label = { Text("Xe buýt", fontSize = 11.sp) }
+                                )
+                                FilterChip(
                                     selected = routeProfile == "foot",
                                     onClick = { routeDest?.let { startGreenRouteTo(it, "foot") } },
                                     label = { Text("Đi bộ", fontSize = 11.sp) }
@@ -2032,11 +2043,6 @@ fun MapScreen(
                                     selected = routeProfile == "driving",
                                     onClick = { routeDest?.let { startGreenRouteTo(it, "driving") } },
                                     label = { Text("Xe cộ", fontSize = 11.sp) }
-                                )
-                                FilterChip(
-                                    selected = routeProfile == "bus",
-                                    onClick = { routeDest?.let { startGreenRouteTo(it, "bus") } },
-                                    label = { Text("Xe buýt", fontSize = 11.sp) }
                                 )
                                 IconButton(
                                     onClick = {
@@ -4158,8 +4164,8 @@ private fun GisMapLibreView(
         }
         val active = if (greenSelectedMode == "green") comparison.greenRoute else comparison.fastestRoute
         val density = context.resources.displayMetrics.density
-        map.fitRouteBetween(
-            routeFitPoints(active.coords, LatLng(origin.lat, origin.lon), LatLng(dest.lat, dest.lon)),
+        map.focusOnStart(
+            LatLng(origin.lat, origin.lon),
             topPx = (168 * density).toInt(),
             bottomPx = (248 * density).toInt()
         )
@@ -4176,7 +4182,7 @@ private fun GisMapLibreView(
         }
         delay(250) // chờ bảng kết quả đo xong chiều cao
         val margin = (20 * context.resources.displayMetrics.density).toInt()
-        map.fitRouteBetween(journey.allPoints, topPx = latestTopPx + margin, bottomPx = latestBottomPx + margin)
+        map.focusOnStart(journey.allPoints.first(), topPx = latestTopPx + margin, bottomPx = latestBottomPx + margin)
     }
 
     LaunchedEffect(selectedPoint) {
