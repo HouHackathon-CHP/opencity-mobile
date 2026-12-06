@@ -1,4 +1,19 @@
+<!-- Copyright 2026 HouHackathon-CHP
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License. -->
 <div align="center">
+
+<img src="docs/assets/brand/logo-3d.png" alt="OpenCity" width="140">
 
 # OpenCity Mobile — Android Citizen App
 
@@ -61,7 +76,7 @@ Dự án là một nguyên mẫu mã nguồn mở sử dụng nhận diện riê
 
 ## Mở và Chạy trong Android Studio <a id="cai-dat"></a>
 
-Project dùng **Gradle 8.11.1**; trong **Settings -> Build, Execution, Deployment -> Build Tools -> Gradle**, chọn **Gradle JDK 21** (ví dụ Temurin 21 — không dùng JDK 25). `.idea` là cấu hình riêng của máy, không commit.
+Project dùng **Gradle 8.11.1**; trong **Settings -> Build, Execution, Deployment -> Build Tools -> Gradle**, chọn **Gradle JDK 21** (ví dụ Temurin 21 — không dùng JDK 25). `.idea` và `local.properties` là cấu hình riêng của máy, không commit. Đừng ghi `org.gradle.java.home` trỏ vào đường dẫn máy bạn vào `gradle.properties` của repo — nếu cần thì ghi vào `%USERPROFILE%\.gradle\gradle.properties`.
 
 1. Mở thư mục gốc repo `opencity-mobile` bằng **Android Studio**, chọn Gradle project `OpenCity`, cấu hình chạy `app` và Android emulator.
 2. Khởi chạy `dxos-core` + `opencity-backend` ở thư mục anh em `opencity-backend`:
@@ -78,6 +93,20 @@ Project dùng **Gradle 8.11.1**; trong **Settings -> Build, Execution, Deploymen
    ```
 4. Bấm **Run** trong Android Studio (hoặc chạy `./gradlew.bat :app:installDebug`). Đăng nhập bằng tài khoản thử `dxos-citizen` (mật khẩu nằm trong `DEMO_CITIZEN_PASSWORD` ở `..\dxos-core\.env`).
 
+### Biên dịch & Đóng gói APK từ Mã nguồn (Build from Source)
+
+Để tự biên dịch tệp cài đặt `.apk` độc lập từ mã nguồn bằng Gradle (không cần mở Android Studio):
+
+```powershell
+# Windows (PowerShell) — tạo bản APK debug
+.\gradlew.bat assembleDebug
+
+# Linux / macOS
+./gradlew assembleDebug
+```
+
+Tệp APK đầu ra nằm tại `app/build/outputs/apk/debug/app-debug.apk`. Để biên dịch bản `release` (cần cấu hình HTTPS cho `IDENTITY_URL` / `GATEWAY_URL` và khóa ký theo chuẩn Android), chạy `./gradlew assembleRelease` (đầu ra tại `app/build/outputs/apk/release/`).
+
 ---
 
 ## Cấu hình Môi trường <a id="cau-hinh"></a>
@@ -85,9 +114,11 @@ Project dùng **Gradle 8.11.1**; trong **Settings -> Build, Execution, Deploymen
 Mặc định bản `debug` gọi `http://localhost:8081` (Keycloak) và `http://127.0.0.1:8000` (Gateway) qua `adb reverse`. Có thể ghi đè trong `local.properties` (không commit):
 
 ```properties
-IDENTITY_URL=https://identity.example.org
-GATEWAY_URL=https://api.example.org
+GATEWAY_URL=https://opencity.id.vn
+IDENTITY_URL=https://opencity.id.vn/kc
 ```
+
+App tự ghép `/api/opencity/...` và `/realms/dxos/...`. Client Android là `dxos-mobile`, redirect `opencity://auth` — không dán nguyên URL đăng nhập của web.
 
 Bản `release` chặn HTTP cleartext; trước khi phát hành cần cấu hình HTTPS công khai và redirect OIDC tương ứng. Bản demo dùng raster tiles OpenStreetMap; khi triển khai thực tế cần tile server phù hợp với lưu lượng.
 
