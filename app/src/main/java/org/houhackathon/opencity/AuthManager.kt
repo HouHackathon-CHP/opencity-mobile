@@ -1,3 +1,17 @@
+/* Copyright 2026 HouHackathon-CHP
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License. */
+
 package org.houhackathon.opencity
 
 import android.content.Context
@@ -134,26 +148,11 @@ class AuthManager(context: Context) {
             } catch (_: Exception) { emptySet() }
         }
 
-    val isDispatcher: Boolean
-        get() = "reports_dispatcher" in roles || "operator" in roles || "admin" in roles
-
     val roleBadge: String
-        get() = when {
-            "reports_dispatcher" in roles -> "dispatcher"
-            "operator" in roles -> "operator"
-            "admin" in roles -> "admin"
-            signedIn -> "citizen"
-            else -> "guest"
-        }
+        get() = if (signedIn) "citizen" else "guest"
 
     val roleTitle: String
-        get() = when {
-            "reports_dispatcher" in roles -> "Cán bộ Điều phối"
-            "operator" in roles -> "Cán bộ Xử lý"
-            "admin" in roles -> "Quản trị hệ thống"
-            signedIn -> "Công dân số"
-            else -> "Khách vãng lai"
-        }
+        get() = if (signedIn) "Công dân số" else "Khách vãng lai"
 
     val userName: String?
         get() {

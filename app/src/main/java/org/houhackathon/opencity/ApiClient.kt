@@ -1,3 +1,17 @@
+/* Copyright 2026 HouHackathon-CHP
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License. */
+
 package org.houhackathon.opencity
 
 import android.content.Context
@@ -15,15 +29,28 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 class ApiClient(private val context: Context, val auth: AuthManager) {
-    private val http = OkHttpClient.Builder().callTimeout(25, TimeUnit.SECONDS).build()
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(60, TimeUnit.SECONDS)
+        .build()
     private val publicCollections = setOf(
         "/bulletins", "/hotlines", "/air-quality/summary", "/air-quality/stations",
-        "/bus/routes", "/bus/stops", "/bus/find", "/bus/audit"
+        "/bus/routes", "/bus/stops", "/bus/find", "/bus/audit",
+        "/parking", "/parking/categories", "/parking/districts", "/parking/footprints",
+        "/facilities",
+        "/tourism/destinations", "/tourism/geojson", "/tourism/categories", "/tourism/districts",
+        "/wards/boundaries", "/wards/districts"
     )
     private val publicDetails = listOf(
         Regex("^/bulletins/[A-Za-z0-9_.:-]{1,128}$"),
         Regex("^/air-quality/stations/[A-Za-z0-9_.:-]{1,128}$"),
-        Regex("^/bus/(routes|stops)/[A-Za-z0-9_.:-]{1,128}$")
+        Regex("^/bus/(routes|stops)/[A-Za-z0-9_.:-]{1,128}$"),
+        Regex("^/parking/[A-Za-z0-9_.:-]{1,128}$"),
+        Regex("^/facilities/[A-Za-z0-9_.:-]{1,128}$"),
+        Regex("^/tourism/destinations/[A-Za-z0-9_.:-]{1,128}$"),
+        Regex("^/wards/[A-Za-z0-9_.:-]{1,128}$")
     )
 
     fun isPublicRead(path: String): Boolean {
@@ -77,7 +104,13 @@ class ApiClient(private val context: Context, val auth: AuthManager) {
                 return http.newCall(reqBuilder.build()).execute()
             }
 
-            var resp = runCatching { executeCall(gatewayUrl) }.getOrNull()
+            var resp = try {
+                executeCall(gatewayUrl)
+            } catch (e: java.net.SocketTimeoutException) {
+                throw IllegalStateException("Hệ thống AI phản hồi quá lâu, vui lòng thử lại.", e)
+            } catch (_: Exception) {
+                null
+            }
             if (resp == null || resp.code == 404) {
                 resp?.close()
                 resp = executeCall(directUrl)
@@ -103,6 +136,11 @@ class ApiClient(private val context: Context, val auth: AuthManager) {
         val array = JSONArray(request(path))
         return (0 until array.length()).map { array.getJSONObject(it) }
     }
+    suspend fun stringList(path: String): List<String> {
+        val array = JSONArray(request(path))
+        return (0 until array.length()).mapNotNull { array.optString(it).takeIf { s -> s.isNotBlank() } }
+    }
+    suspend fun raw(path: String): String = request(path)
     suspend fun item(path: String): JSONObject = JSONObject(request(path))
     suspend fun answer(surveyId: String, optionId: String): JSONObject = itemPost(
         "/surveys/$surveyId/answers", JSONObject().put("option_id", optionId))
@@ -176,6 +214,17 @@ class ApiClient(private val context: Context, val auth: AuthManager) {
             body.addFormDataPart("photo", "report.${mime.substringAfter('/')}" , bytes.toRequestBody(mime.toMediaType()))
         }
         return JSONObject(request("/reports", "POST", body.build()))
+    }
+
+    suspend fun transcribeVoice(audioFile: java.io.File): JSONObject {
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart(
+                "audio",
+                audioFile.name,
+                audioFile.asRequestBody("audio/mp4".toMediaType())
+            )
+            .build()
+        return JSONObject(request("/reports/voice-transcribe", "POST", body))
     }
 
     suspend fun post(path: String, value: JSONObject = JSONObject()): JSONObject = itemPost(path, value)

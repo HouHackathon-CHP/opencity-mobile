@@ -1,4 +1,17 @@
-// SPDX-License-Identifier: MIT
+/* Copyright 2026 HouHackathon-CHP
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License. */
+
 @file:Suppress("DEPRECATION")
 package org.houhackathon.opencity
 
@@ -60,6 +73,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -2836,70 +2850,34 @@ private fun BusStopCard(
 }
 
 private suspend fun fetchWalkingRoute(
-    api: ApiClient?,
     fromLat: Double,
     fromLng: Double,
     toLat: Double,
     toLng: Double
-): Pair<List<LatLng>, Double> = withContext(Dispatchers.IO) {
+): Pair<List<LatLng>, Double> {
     if (Math.abs(fromLat - toLat) < 0.00005 && Math.abs(fromLng - toLng) < 0.00005) {
-        return@withContext Pair(listOf(LatLng(fromLat, fromLng)), 0.0)
+        return Pair(listOf(LatLng(fromLat, fromLng)), 0.0)
     }
-
-    if (api != null) {
-        try {
-            val json = api.item("/bus/walk-route?from_lat=$fromLat&from_lng=$fromLng&to_lat=$toLat&to_lng=$toLng")
-            val coordsArr = json.optJSONArray("coordinates")
-            val distM = json.optDouble("distance_m", 0.0)
-            if (coordsArr != null && coordsArr.length() > 0) {
-                val list = ArrayList<LatLng>(coordsArr.length())
-                for (i in 0 until coordsArr.length()) {
-                    val pt = coordsArr.optJSONArray(i) ?: continue
-                    val lng = pt.optDouble(0)
-                    val lat = pt.optDouble(1)
-                    if (lat != 0.0 && lng != 0.0) {
-                        list.add(LatLng(lat, lng))
-                    }
-                }
-                if (list.size >= 2) {
-                    return@withContext Pair(list, distM)
-                }
-            }
-        } catch (_: Exception) {}
+    return try {
+        val road = fetchFacilityRoadRoute(
+            FacilityRoutePoint("", fromLat, fromLng),
+            FacilityRoutePoint("", toLat, toLng),
+            "foot"
+        )
+        Pair(road.boundsPoints, road.distanceMeters)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        val directDist = calcDistanceKm(fromLat, fromLng, toLat, toLng) * 1000.0
+        Pair(listOf(LatLng(fromLat, fromLng), LatLng(toLat, toLng)), directDist)
     }
+}
 
-    try {
-        val url = java.net.URL("https://router.project-osrm.org/route/v1/foot/$fromLng,$fromLat;$toLng,$toLat?overview=full&geometries=geojson")
-        val conn = url.openConnection() as java.net.HttpURLConnection
-        conn.connectTimeout = 4000
-        conn.readTimeout = 4000
-        conn.requestMethod = "GET"
-        conn.setRequestProperty("User-Agent", "OpenCityBusApp/1.0")
-        if (conn.responseCode == 200) {
-            val stream = conn.inputStream.bufferedReader().use { it.readText() }
-            val root = JSONObject(stream)
-            val routes = root.optJSONArray("routes")
-            if (routes != null && routes.length() > 0) {
-                val r0 = routes.getJSONObject(0)
-                val distM = r0.optDouble("distance", 0.0)
-                val geom = r0.optJSONObject("geometry")
-                val coords = geom?.optJSONArray("coordinates")
-                if (coords != null && coords.length() > 0) {
-                    val list = ArrayList<LatLng>(coords.length())
-                    for (i in 0 until coords.length()) {
-                        val pt = coords.optJSONArray(i) ?: continue
-                        list.add(LatLng(pt.optDouble(1), pt.optDouble(0)))
-                    }
-                    if (list.size >= 2) {
-                        return@withContext Pair(list, distM)
-                    }
-                }
-            }
-        }
-    } catch (_: Exception) {}
-
-    val directDist = calcDistanceKm(fromLat, fromLng, toLat, toLng) * 1000.0
-    Pair(listOf(LatLng(fromLat, fromLng), LatLng(toLat, toLng)), directDist)
+/** Toàn cảnh lộ trình, chừa chỗ cho thẻ tuyến (trên), ngăn kéo trạm (dưới) và cột nút (phải). */
+private fun org.maplibre.android.maps.MapLibreMap.fitBusTrip(context: Context, bounds: LatLngBounds, durationMs: Int) {
+    val density = context.resources.displayMetrics.density
+    fun px(dp: Int) = (dp * density).toInt()
+    animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, px(36), px(124), px(88), px(114)), durationMs)
 }
 
 private data class BusStopCluster(
@@ -3022,7 +3000,7 @@ private fun BusMapView(
         val bLng = firstStop?.optDouble("longitude") ?: 0.0
 
         if (bLat != 0.0 && bLng != 0.0 && originCoords.first != 0.0 && originCoords.second != 0.0) {
-            val (pts, distM) = fetchWalkingRoute(api, originCoords.first, originCoords.second, bLat, bLng)
+            val (pts, distM) = fetchWalkingRoute(originCoords.first, originCoords.second, bLat, bLng)
             walkingToBoardPath = pts
             walkingToBoardDist = distM.toInt()
         } else {
@@ -3036,7 +3014,7 @@ private fun BusMapView(
             val aLat = lastStop?.optDouble("latitude") ?: 0.0
             val aLng = lastStop?.optDouble("longitude") ?: 0.0
             if (aLat != 0.0 && aLng != 0.0) {
-                val (pts, distM) = fetchWalkingRoute(api, aLat, aLng, destinationCoords.first, destinationCoords.second)
+                val (pts, distM) = fetchWalkingRoute(aLat, aLng, destinationCoords.first, destinationCoords.second)
                 walkingToDestPath = pts
                 walkingToDestDist = distM.toInt()
             } else {
@@ -3057,7 +3035,8 @@ private fun BusMapView(
             getMapAsync { map ->
                 map.setStyle(
                     Style.Builder().fromUri("https://tiles.openfreemap.org/styles/positron")
-                ) {
+                ) { style ->
+                    addTripLineLayers(style)
                     mapLibreMap = map
 
                     val initialTarget = selectedStop?.let { sel ->
@@ -3130,14 +3109,6 @@ private fun BusMapView(
         map.clear()
         tripMarkers.clear()
 
-        if (walkingToBoardPath.isNotEmpty()) {
-            val walkPoly = PolylineOptions()
-                .addAll(walkingToBoardPath)
-                .color(android.graphics.Color.parseColor("#10B981"))
-                .width(5.0f)
-            map.addPolyline(walkPoly)
-        }
-
         val pathArray = tripPlan.optJSONArray("path_segment")
         val latLngs = mutableListOf<LatLng>()
         if (pathArray != null) {
@@ -3146,21 +3117,7 @@ private fun BusMapView(
                 latLngs.add(LatLng(pt.optDouble(1), pt.optDouble(0)))
             }
         }
-        if (latLngs.isNotEmpty()) {
-            val poly = PolylineOptions()
-                .addAll(latLngs)
-                .color(android.graphics.Color.parseColor("#2563EB"))
-                .width(6.0f)
-            map.addPolyline(poly)
-        }
-
-        if (walkingToDestPath.isNotEmpty()) {
-            val destWalkPoly = PolylineOptions()
-                .addAll(walkingToDestPath)
-                .color(android.graphics.Color.parseColor("#10B981"))
-                .width(5.0f)
-            map.addPolyline(destWalkPoly)
-        }
+        map.getStyle { setTripLines(it, latLngs, listOf(walkingToBoardPath, walkingToDestPath)) }
 
         val userIcon = IconFactory.getInstance(context).fromBitmap(createUserLocationMarkerBitmap(context))
         map.addMarker(
@@ -3168,7 +3125,7 @@ private fun BusMapView(
                 .position(LatLng(originCoords.first, originCoords.second))
                 .title(if (originCoords == userCoords) "Vị trí của bạn (Bắt đầu)" else "Điểm xuất phát")
                 .snippet(if (walkingToBoardDist > 0) "Đi bộ ~$walkingToBoardDist m đến trạm đón" else "Điểm bắt đầu hành trình")
-                .icon(userIcon)
+                .icon(if (originCoords == userCoords) userIcon else IconFactory.getInstance(context).fromBitmap(createRoutePinBitmap(context, RoutePin.ORIGIN)))
         )
 
         if (originCoords != userCoords && userCoords.first != 0.0 && userCoords.second != 0.0) {
@@ -3212,7 +3169,12 @@ private fun BusMapView(
                     (Math.abs(transferStop.optDouble("latitude") - sLat) < 0.0003 && Math.abs(transferStop.optDouble("longitude") - sLng) < 0.0003)
                 )
 
-                val markerBitmap = createIntermediateStopMarkerBitmap(context, i + 1)
+                val markerBitmap = when {
+                    isFirst -> createRoutePinBitmap(context, RoutePin.BOARD)
+                    isLast -> createRoutePinBitmap(context, RoutePin.ALIGHT)
+                    isTransfer -> createRoutePinBitmap(context, RoutePin.TRANSFER)
+                    else -> createIntermediateStopMarkerBitmap(context, i + 1)
+                }
 
                 val prefix = when {
                     isFirst -> "1. Trạm đón: "
@@ -3231,7 +3193,7 @@ private fun BusMapView(
                 tripMarkers.add(marker)
             }
         } else {
-            val busStopIcon = IconFactory.getInstance(context).fromBitmap(createBusStopMarkerBitmap(context))
+            fun pinIcon(pin: RoutePin) = IconFactory.getInstance(context).fromBitmap(createRoutePinBitmap(context, pin))
             if (boardStop != null) {
                 val bLat = boardStop.optDouble("latitude")
                 val bLng = boardStop.optDouble("longitude")
@@ -3241,7 +3203,7 @@ private fun BusMapView(
                             .position(LatLng(bLat, bLng))
                             .title("Trạm đón: " + boardStop.optString("name"))
                             .snippet(boardStop.optString("address"))
-                            .icon(busStopIcon)
+                            .icon(pinIcon(RoutePin.BOARD))
                     )
                     tripMarkers.add(m)
                 }
@@ -3256,7 +3218,7 @@ private fun BusMapView(
                             .position(LatLng(tLat, tLng))
                             .title("Chuyển tuyến tại: " + transferStop.optString("name"))
                             .snippet(transferStop.optString("address"))
-                            .icon(busStopIcon)
+                            .icon(pinIcon(RoutePin.TRANSFER))
                     )
                     tripMarkers.add(m)
                 }
@@ -3271,7 +3233,7 @@ private fun BusMapView(
                             .position(LatLng(aLat, aLng))
                             .title("Trạm xuống: " + alightStop.optString("name"))
                             .snippet(alightStop.optString("address"))
-                            .icon(busStopIcon)
+                            .icon(pinIcon(RoutePin.ALIGHT))
                     )
                     tripMarkers.add(m)
                 }
@@ -3325,7 +3287,7 @@ private fun BusMapView(
 
             if (hasPoints) {
                 runCatching {
-                    map.animateCamera(CameraUpdateFactory.newLatLngBounds(boundsBuilder.build(), 120), 800)
+                    map.fitBusTrip(context, boundsBuilder.build(), 800)
                 }
             }
         }
@@ -3338,6 +3300,7 @@ private fun BusMapView(
         lastFittedTripPlanId = null
         tripMarkers.clear()
         map.clear()
+        map.getStyle { setTripLines(it, emptyList(), emptyList()) }
             val userIcon = IconFactory.getInstance(context).fromBitmap(createUserLocationMarkerBitmap(context))
             map.addMarker(
                 MarkerOptions()
@@ -3385,7 +3348,7 @@ private fun BusMapView(
                 }
             }
 
-            selectedStop?.let { sel ->
+            if (pickingMode == null) selectedStop?.let { sel ->
                 val sLat = sel.doubleOrNull("latitude")
                 val sLon = sel.doubleOrNull("longitude")
                 if (sLat != null && sLon != null) {
@@ -3489,46 +3452,158 @@ private fun BusMapView(
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
 
         if (pickingMode != null) {
-            Surface(
-                color = if (pickingMode == "origin") Color(0xFF065F46) else OpenCityColors.BrandAzure,
-                shape = RoundedCornerShape(24.dp),
-                shadowElevation = 8.dp,
+            val isOriginPick = pickingMode == "origin"
+            val pickAccent = if (isOriginPick) Color(0xFF059669) else OpenCityColors.BrandAzure
+
+            Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 14.dp, start = 14.dp, end = 14.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Surface(
+                    color = OpenCityColors.CardBg,
+                    shape = CircleShape,
+                    shadowElevation = 6.dp
                 ) {
-                    Icon(
-                        imageVector = if (pickingMode == "origin") Icons.Default.MyLocation else Icons.Default.Place,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    IconButton(onClick = onCancelPicking, modifier = Modifier.size(44.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại", tint = OpenCityColors.TextMain)
+                    }
+                }
+
+                Surface(
+                    color = OpenCityColors.CardBg.copy(alpha = 0.95f),
+                    shape = RoundedCornerShape(20.dp),
+                    shadowElevation = 4.dp
+                ) {
                     Text(
-                        text = if (pickingMode == "origin") "Chạm trạm hoặc vị trí để chọn Điểm đi" else "Chạm trạm hoặc vị trí để chọn Điểm đến",
+                        text = if (isOriginPick) "Kéo bản đồ chọn Điểm đi" else "Kéo bản đồ chọn Điểm đến",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = OpenCityColors.TextMain,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                     )
-                    Spacer(Modifier.width(4.dp))
-                    Surface(
-                        onClick = onCancelPicking,
-                        shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.25f),
-                        modifier = Modifier.size(24.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Hủy",
-                                tint = Color.White,
-                                modifier = Modifier.size(14.dp)
+                }
+
+                Surface(
+                    color = OpenCityColors.CardBg,
+                    shape = CircleShape,
+                    shadowElevation = 6.dp
+                ) {
+                    IconButton(
+                        onClick = {
+                            mapLibreMap?.animateCamera(
+                                CameraUpdateFactory.newLatLngZoom(LatLng(userCoords.first, userCoords.second), 15.5),
+                                450
                             )
-                        }
+                        },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(Icons.Default.MyLocation, contentDescription = "Vị trí của tôi", tint = OpenCityColors.TextMain)
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier.align(Alignment.Center),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(pickAccent.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.GpsFixed,
+                        contentDescription = null,
+                        tint = pickAccent,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+            }
+
+            // Bottom floating BusMap-style sheet panel
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                color = OpenCityColors.CardBg,
+                shape = RoundedCornerShape(24.dp),
+                shadowElevation = 10.dp,
+                border = BorderStroke(1.dp, OpenCityColors.BorderColor)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(OpenCityColors.TextMuted.copy(alpha = 0.35f))
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Place,
+                            contentDescription = null,
+                            tint = pickAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Di chuyển bản đồ để điều chỉnh vị trí ngắm chọn",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = OpenCityColors.TextSecondary
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            val target = mapLibreMap?.cameraPosition?.target ?: LatLng(userCoords.first, userCoords.second)
+                            val closestStop = stops.minByOrNull { st ->
+                                calcDistanceKm(target.latitude, target.longitude, st.doubleOrNull("latitude") ?: 0.0, st.doubleOrNull("longitude") ?: 0.0)
+                            }
+                            val closestKm = closestStop?.let { st ->
+                                calcDistanceKm(target.latitude, target.longitude, st.doubleOrNull("latitude") ?: 0.0, st.doubleOrNull("longitude") ?: 0.0)
+                            } ?: 999.0
+                            val chosenName = if (closestKm <= 0.15 && closestStop != null) {
+                                val raw = closestStop.optString("name")
+                                if (raw.startsWith("[Trạm]")) raw else "[Trạm] $raw"
+                            } else {
+                                String.format(java.util.Locale.US, "Vị trí đã chọn (%.4f, %.4f)", target.latitude, target.longitude)
+                            }
+                            val chosenCoords = target.latitude to target.longitude
+                            if (isOriginPick) {
+                                onSetAsOrigin(chosenName, chosenCoords)
+                            } else {
+                                onSetAsDestination(chosenName, chosenCoords)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = pickAccent),
+                        shape = RoundedCornerShape(26.dp),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                    ) {
+                        Text(
+                            text = "CHỌN ĐỊA ĐIỂM",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            letterSpacing = 0.6.sp
+                        )
                     }
                 }
             }
@@ -3701,7 +3776,7 @@ private fun BusMapView(
                         }
                         if (hasPts) {
                             runCatching {
-                                map.animateCamera(CameraUpdateFactory.newLatLngBounds(bBuilder.build(), 120), 600)
+                                map.fitBusTrip(context, bBuilder.build(), 600)
                             }
                         }
                     },
@@ -4030,7 +4105,7 @@ private fun BusMapView(
             }
         }
 
-        Column(
+        if (pickingMode == null) Column(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .padding(end = 12.dp),
@@ -4977,107 +5052,9 @@ private fun createIntermediateStopMarkerBitmap(context: Context, number: Int): B
     return bitmap
 }
 
-private fun createOriginMarkerBitmap(context: Context): Bitmap {
-    val density = context.resources.displayMetrics.density
-    val size = (32 * density).toInt()
-    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-    val center = size / 2f
+private fun createOriginMarkerBitmap(context: Context): Bitmap =
+    createRoutePinBitmap(context, RoutePin.ORIGIN)
 
-    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = 0x33000000
-    }
-    canvas.drawCircle(center, center + 1 * density, 13f * density, shadowPaint)
+private fun createDestinationMarkerBitmap(context: Context): Bitmap =
+    createRoutePinBitmap(context, RoutePin.DESTINATION)
 
-    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = 0xFF10B981.toInt()
-    }
-    canvas.drawCircle(center, center, 12f * density, bgPaint)
-
-    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2.5f * density
-        color = android.graphics.Color.WHITE
-    }
-    canvas.drawCircle(center, center, 12f * density, strokePaint)
-
-    val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = android.graphics.Color.WHITE
-    }
-    canvas.drawCircle(center, center, 4.5f * density, dotPaint)
-
-    return bitmap
-}
-
-private fun createDestinationMarkerBitmap(context: Context): Bitmap {
-    val density = context.resources.displayMetrics.density
-    val size = (32 * density).toInt()
-    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-    val center = size / 2f
-
-    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = 0x33000000
-    }
-    canvas.drawCircle(center, center + 1 * density, 13f * density, shadowPaint)
-
-    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = 0xFFEF4444.toInt()
-    }
-    canvas.drawCircle(center, center, 12f * density, bgPaint)
-
-    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2.5f * density
-        color = android.graphics.Color.WHITE
-    }
-    canvas.drawCircle(center, center, 12f * density, strokePaint)
-
-    val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = android.graphics.Color.WHITE
-    }
-    canvas.drawCircle(center, center, 4.5f * density, dotPaint)
-
-    return bitmap
-}
-
-private fun createTransferMarkerBitmap(context: Context): Bitmap {
-    val density = context.resources.displayMetrics.density
-    val size = (34 * density).toInt()
-    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-    val center = size / 2f
-
-    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = 0x33000000
-    }
-    canvas.drawCircle(center, center + 1.5f * density, 14f * density, shadowPaint)
-
-    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = 0xFFF59E0B.toInt()
-    }
-    canvas.drawCircle(center, center, 13f * density, bgPaint)
-
-    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2.5f * density
-        color = android.graphics.Color.WHITE
-    }
-    canvas.drawCircle(center, center, 13f * density, strokePaint)
-
-    val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = android.graphics.Color.WHITE
-    }
-    canvas.drawCircle(center, center, 5f * density, innerPaint)
-
-    return bitmap
-}

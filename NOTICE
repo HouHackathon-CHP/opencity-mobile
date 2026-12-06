@@ -1,0 +1,16 @@
+OpenCity Mobile (opencity-mobile)
+Copyright 2026 HouHackathon-CHP
+
+This product includes software developed at
+HouHackathon-CHP (https://github.com/HouHackathon-CHP).
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-Party Components & Map Attributions:
+- Kotlin, Jetpack Compose, AndroidX Core/Activity/Lifecycle — Apache-2.0
+- OkHttp (Square) — Apache-2.0
+- AppAuth for Android (OpenID) — Apache-2.0
+- MapLibre Native Android SDK — BSD-2-Clause
+- OpenStreetMap tiles (when configured) —
+  © OpenStreetMap contributors (ODbL, https://www.openstreetmap.org/copyright)
+
+See docs/license-audit.md for the mobile dependency license review.

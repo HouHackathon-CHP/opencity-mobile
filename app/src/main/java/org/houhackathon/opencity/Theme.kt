@@ -1,3 +1,17 @@
+/* Copyright 2026 HouHackathon-CHP
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License. */
+
 package org.houhackathon.opencity
 
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,10 +26,10 @@ object OpenCityColors {
     val BrandNavyDark = Color(0xFF0B132B)
     val BrandNavyLight = Color(0xFF1E293B)
 
-    val BrandAzure = Color(0xFF2563EB)
-    val BrandAzureDark = Color(0xFF1D4ED8)
-    val BrandAzureLight = Color(0xFFEFF6FF)
-    val BrandAzureBorder = Color(0xFFBFDBFE)
+    val BrandAzure = Color(0xFF1F4B7A)
+    val BrandAzureDark = Color(0xFF16385C)
+    val BrandAzureLight = Color(0xFFE8EEF4)
+    val BrandAzureBorder = Color(0xFFC5D2E0)
 
     val BrandCyan = Color(0xFF06B6D4)
     val BrandCyanLight = Color(0xFFECFEFF)
@@ -35,23 +49,23 @@ object OpenCityColors {
     val BrandRedLight = Color(0xFFFEF2F2)
     val BrandRedBorder = Color(0xFFFECACA)
 
-    val SurfaceBg = Color(0xFFF8FAFC)
+    val SurfaceBg = Color(0xFFF3F4F6)
     val CardBg = Color(0xFFFFFFFF)
 
-    val TextMain = Color(0xFF0F172A)
-    val TextSecondary = Color(0xFF475569)
-    val TextMuted = Color(0xFF64748B)
-    val TextLight = Color(0xFF94A3B8)
+    val TextMain = Color(0xFF1C1C1E)
+    val TextSecondary = Color(0xFF4B5563)
+    val TextMuted = Color(0xFF6B7280)
+    val TextLight = Color(0xFF9CA3AF)
 
-    val BorderColor = Color(0xFFE2E8F0)
+    val BorderColor = Color(0xFFE5E7EB)
     val BorderDark = Color(0xFFCBD5E1)
 }
 
 val OpenCityShapes = Shapes(
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    small = RoundedCornerShape(6.dp),
+    medium = RoundedCornerShape(10.dp),
+    large = RoundedCornerShape(14.dp),
+    extraLarge = RoundedCornerShape(16.dp)
 )
 
 private val LightColorScheme = lightColorScheme(
