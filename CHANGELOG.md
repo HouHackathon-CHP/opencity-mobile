@@ -7,6 +7,12 @@ và dự án này tuân thủ [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Chưa phát hành
 
+### Kiểm thử
+- add JVM unit tests; chore(compliance): REUSE/SPDX and community templates - Nguyễn Hà Phương ([@ourstorycomic](https://github.com/ourstorycomic)) in [90b0be3](https://github.com/HouHackathon-CHP/opencity-mobile/commit/90b0be3cefc91228a488de89fae31a8fdf8a46f4)
+
+### Tài liệu
+- **changelog**: update CHANGELOG.md [skip ci] - github-actions[bot] in [e6efd76](https://github.com/HouHackathon-CHP/opencity-mobile/commit/e6efd76f28fee4e5fbba9b606c8e1848b7463103)
+
 ### Đã sửa
 - **map**: stop pulling the camera back to the user after they pan or zoom - Nguyễn Hà Phương ([@ourstorycomic](https://github.com/ourstorycomic)) in [4c4aff3](https://github.com/HouHackathon-CHP/opencity-mobile/commit/4c4aff37c2769d6065144fb0cf588ac613233ab3)
 ## [1.1.0] - 2026-12-06
