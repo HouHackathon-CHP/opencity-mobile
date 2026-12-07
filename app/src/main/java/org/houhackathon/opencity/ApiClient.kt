@@ -27,6 +27,7 @@ class ApiClient(private val context: Context, val auth: AuthManager) {
     private val publicCollections = setOf(
         "/bulletins", "/hotlines", "/air-quality/summary", "/air-quality/stations",
         "/bus/routes", "/bus/stops", "/bus/find", "/bus/audit",
+        "/traffic-simulation/summary", "/traffic-simulation/segments", "/traffic-simulation/frame",
         "/parking", "/parking/categories", "/parking/districts", "/parking/footprints",
         "/facilities",
         "/tourism/destinations", "/tourism/geojson", "/tourism/categories", "/tourism/districts",
