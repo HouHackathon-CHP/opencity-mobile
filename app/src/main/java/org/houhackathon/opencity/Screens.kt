@@ -5353,7 +5353,7 @@ fun CatalogScreen(
 
                 "reports", "news", "map", "surveys", "appointments",
 
-                "administrative-feedback", "air-quality", "green-route", "parking", "healthcare", "education", "tourism", "find-bus", "bus-routes", "hotlines",
+                "administrative-feedback", "air-quality", "traffic-simulation", "green-route", "parking", "healthcare", "education", "tourism", "find-bus", "bus-routes", "hotlines",
 
                 "communications", "community-groups", "social-feedback", "digital-wards",
 

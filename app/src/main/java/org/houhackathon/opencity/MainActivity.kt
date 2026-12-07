@@ -596,7 +596,7 @@ private fun OpenCityApp(
 
                 val publicPage = guestMode || page in setOf(
 
-                    "home", "news", "hotlines", "catalog", "account", "bus-network", "air-quality", "green-route",
+                    "home", "news", "hotlines", "catalog", "account", "bus-network", "air-quality", "traffic-simulation", "green-route",
 
                     "digital-wards", "communications", "community-groups", "surveys", "business-feedback"
 
@@ -799,6 +799,8 @@ private fun OpenCityApp(
                         )
 
                         "air-quality" -> AirQualityScreen(api = api, revision = revision, onOpenGreenRoute = { navigateTo("green-route") })
+
+                        "traffic-simulation" -> TrafficSimulationScreen(api = api, revision = revision)
 
                         "green-route" -> GreenRouteScreen(api = api, revision = revision)
 
@@ -1085,6 +1087,8 @@ private fun pageTitle(page: String, detailKind: String = ""): String = when (pag
     "business-feedback" -> "Doanh nghiệp kiến nghị"
 
     "air-quality" -> "Chất lượng không khí AQI"
+
+    "traffic-simulation" -> "Mô phỏng giao thông SUMO"
 
     "green-route" -> "Lộ trình xanh (AQI)"
 
