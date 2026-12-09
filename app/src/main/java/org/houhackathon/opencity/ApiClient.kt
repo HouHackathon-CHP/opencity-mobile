@@ -5,6 +5,7 @@ package org.houhackathon.opencity
 
 import android.content.Context
 import android.net.Uri
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -65,14 +66,22 @@ class ApiClient(private val context: Context, val auth: AuthManager) {
     }
 
     private suspend fun request(path: String, method: String = "GET", body: okhttp3.RequestBody? = null): String =
+        requestResponse(path, method, body) { it.body?.string().orEmpty() }
+
+    private suspend fun <T> requestResponse(
+        path: String, method: String = "GET", body: okhttp3.RequestBody? = null,
+        read: (okhttp3.Response) -> T
+    ): T =
         withContext(Dispatchers.IO) {
             val token = when {
                 auth.signedIn -> {
                     try {
                         auth.accessToken()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (e: Exception) {
                         if (method == "GET" && isPublicRead(path)) null
-                        else throw IllegalStateException("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.")
+                        else throw e
                     }
                 }
                 method == "GET" && isPublicRead(path) -> null
@@ -107,18 +116,18 @@ class ApiClient(private val context: Context, val auth: AuthManager) {
             }
 
             resp.use { response ->
-                val value = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
+                    val value = response.body?.string().orEmpty()
                     if (response.code == 401) {
-                        throw IllegalStateException("Yêu cầu đăng nhập tài khoản công dân DX-OS để sử dụng tính năng này.")
+                        throw IllegalStateException("Máy chủ từ chối phiên hiện tại. Hãy làm mới hồ sơ. Nếu vẫn lỗi, đăng xuất rồi đăng nhập lại.")
+                    }
+                    if (response.code == 403) {
+                        throw IllegalStateException("Tài khoản hiện tại không có quyền thực hiện yêu cầu này.")
                     }
                     val detail = runCatching { JSONObject(value).optString("detail") }.getOrNull()
-                    if (detail != null && (detail.contains("token", ignoreCase = true) || detail.contains("unauthorized", ignoreCase = true))) {
-                        throw IllegalStateException("Yêu cầu đăng nhập tài khoản công dân DX-OS để sử dụng tính năng này.")
-                    }
                     throw IllegalStateException(detail?.takeIf { it.isNotBlank() } ?: "HTTP ${response.code}")
                 }
-                value
+                read(response)
             }
         }
 
@@ -206,13 +215,33 @@ class ApiClient(private val context: Context, val auth: AuthManager) {
         return JSONObject(request("/reports", "POST", body.build()))
     }
 
-    suspend fun transcribeVoice(audioFile: java.io.File): JSONObject {
+    suspend fun apps(path: String, payload: JSONObject? = null, key: String? = null): String =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder().url(resolveBaseUrl() + "/api/apps" + path)
+                .header("Authorization", "Bearer " + auth.accessToken())
+            if (payload != null) request.post(payload.toString().toRequestBody("application/json".toMediaType()))
+            if (key != null) request.header("Idempotency-Key", key)
+            http.newCall(request.build()).execute().use { response ->
+                val value = response.body?.string().orEmpty()
+                check(response.isSuccessful) {
+                    runCatching { JSONObject(value).optString("detail") }.getOrNull()
+                        ?.takeIf { it.isNotBlank() } ?: "HTTP ${response.code}"
+                }
+                value
+            }
+        }
+
+    suspend fun reportPhoto(reportId: String, objectId: String): ByteArray =
+        requestResponse("/reports/${Uri.encode(reportId)}/attachments/${Uri.encode(objectId)}") { response ->
+            val body = checkNotNull(response.body)
+            val limit = 10L * 1024 * 1024
+            check(!body.source().request(limit + 1)) { "Ảnh vượt quá dung lượng hỗ trợ." }
+            body.source().readByteArray()
+        }
+
+    suspend fun transcribeVoice(wav: ByteArray): JSONObject {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
-            .addFormDataPart(
-                "audio",
-                audioFile.name,
-                audioFile.asRequestBody("audio/mp4".toMediaType())
-            )
+            .addFormDataPart("audio", "recording.wav", wav.toRequestBody("audio/wav".toMediaType()))
             .build()
         return JSONObject(request("/reports/voice-transcribe", "POST", body))
     }

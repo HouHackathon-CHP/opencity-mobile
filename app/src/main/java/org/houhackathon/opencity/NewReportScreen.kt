@@ -6,15 +6,24 @@ package org.houhackathon.opencity
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.Address
+import android.location.Geocoder
 import android.location.LocationManager
-import android.media.MediaRecorder
 import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.os.Build
 import android.os.CancellationSignal
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -31,6 +40,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -42,6 +53,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import java.util.Locale
 import kotlin.coroutines.resume
 
 private val categories = listOf("Hạ tầng", "Môi trường", "Giao thông", "Chiếu sáng", "Cây xanh", "Khác")
@@ -76,100 +89,88 @@ fun NewReportScreen(
     var isRecording by remember { mutableStateOf(false) }
     var recordingSeconds by remember { mutableIntStateOf(0) }
     var transcribing by remember { mutableStateOf(false) }
-    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
-    var audioFile by remember { mutableStateOf<File?>(null) }
+    var recorder by remember { mutableStateOf<ReportVoiceRecorder?>(null) }
+    var voiceTitle by remember { mutableStateOf("") }
+    var voiceText by remember { mutableStateOf("") }
+    var voiceLocation by remember { mutableStateOf("") }
+    var manualCategory by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose { recorder?.stop() }
+    }
+
+    fun stopAndTranscribeVoice() {
+        val capture = recorder ?: return
+        recorder = null
+        isRecording = false
+        transcribing = true
+        scope.launch {
+            try {
+                val wav = withContext(Dispatchers.IO) { capture.finish() }
+                val result = if (wav.isEmpty()) null else api.transcribeVoice(wav)
+                val text = result?.optString("text", "")?.trim().orEmpty()
+                if (text.isBlank()) {
+                    message = "Chưa nghe rõ lời nói. Hãy thu lại."
+                    isSuccessMessage = false
+                    return@launch
+                }
+                val nextDescription = when {
+                    description.isBlank() || description == voiceText -> text
+                    voiceText.isNotBlank() && description.endsWith("\n" + voiceText) ->
+                        description.dropLast(voiceText.length) + text
+                    else -> description + "\n" + text
+                }
+                if (nextDescription.length > 2000) {
+                    message = "Bản ghi làm mô tả vượt 2.000 ký tự. Hãy thu đoạn ngắn hơn."
+                    isSuccessMessage = false
+                    return@launch
+                }
+                if (title.isBlank() || title == voiceTitle) {
+                    voiceTitle = result?.optString("suggested_title", "")?.takeIf { it.isNotBlank() && it != "null" }
+                        ?.take(120) ?: text.substringBefore('.').take(120)
+                    title = voiceTitle
+                }
+                val suggestedCategory = result?.optString("suggested_category").orEmpty()
+                if (!manualCategory && suggestedCategory in categories) category = suggestedCategory
+                val location = voiceAddress(text)
+                if (location != null && (address.isBlank() || address == voiceLocation)) {
+                    address = location
+                    voiceLocation = location
+                }
+                description = nextDescription
+                voiceText = text
+                message = "Đã điền nội dung từ giọng nói. Hãy kiểm tra trước khi gửi."
+                isSuccessMessage = true
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                message = "Lỗi nhận diện giọng nói: ${error.message ?: "Không kết nối được AI"}"
+                isSuccessMessage = false
+            } finally {
+                transcribing = false
+            }
+        }
+    }
 
     LaunchedEffect(isRecording) {
         if (isRecording) {
             recordingSeconds = 0
-            while (isRecording) {
+            repeat(30) {
                 delay(1000L)
                 recordingSeconds++
             }
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            runCatching {
-                recorder?.apply {
-                    stop()
-                    release()
-                }
-            }
-            recorder = null
+            stopAndTranscribeVoice()
         }
     }
 
     fun startVoiceRecording() {
-        runCatching {
-            val outFile = File(context.cacheDir, "voice_report_${System.currentTimeMillis()}.m4a")
-            val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                MediaRecorder(context)
-            } else {
-                @Suppress("DEPRECATION")
-                MediaRecorder()
-            }
-            mr.setAudioSource(MediaRecorder.AudioSource.MIC)
-            mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            mr.setAudioSamplingRate(16000)
-            mr.setAudioEncodingBitRate(64000)
-            mr.setOutputFile(outFile.absolutePath)
-            mr.prepare()
-            mr.start()
-            audioFile = outFile
-            recorder = mr
+        runCatching { ReportVoiceRecorder.start() }.onSuccess {
+            recorder = it
             isRecording = true
             message = null
-        }.onFailure { e ->
-            isRecording = false
-            recorder = null
-            message = "Không thể khởi động micro: ${e.message ?: "Lỗi thiết bị"}"
-            isSuccessMessage = false
-        }
-    }
-
-    fun stopAndTranscribeVoice() {
-        val currentRecorder = recorder
-        val currentFile = audioFile
-        recorder = null
-        isRecording = false
-        runCatching {
-            currentRecorder?.stop()
-            currentRecorder?.release()
         }.onFailure {
-            runCatching { currentRecorder?.release() }
-        }
-        if (currentFile == null || !currentFile.exists() || currentFile.length() == 0L) {
-            message = "Không ghi nhận được dữ liệu âm thanh."
+            message = "Không thể khởi động micro: ${it.message ?: "Lỗi thiết bị"}"
             isSuccessMessage = false
-            return
-        }
-        transcribing = true
-        scope.launch {
-            try {
-                val res = api.transcribeVoice(currentFile)
-                val text = res.optString("text").trim()
-                val suggestedTitle = res.optString("suggested_title").trim()
-                val suggestedCat = res.optString("suggested_category").trim()
-                if (suggestedTitle.isNotBlank()) title = suggestedTitle
-                if (text.isNotBlank()) description = text
-                if (suggestedCat in categories) category = suggestedCat
-                if (text.isBlank() && suggestedTitle.isBlank()) {
-                    message = "Không nghe rõ nội dung, vui lòng nói gần micro hơn và thử lại."
-                    isSuccessMessage = false
-                } else {
-                    message = "AI đã chuyển giọng nói thành tiêu đề và nội dung."
-                    isSuccessMessage = true
-                }
-            } catch (e: Exception) {
-                message = "Lỗi nhận diện giọng nói: ${e.message ?: "Không kết nối được AI"}"
-                isSuccessMessage = false
-            } finally {
-                transcribing = false
-                runCatching { currentFile.delete() }
-            }
         }
     }
 
@@ -182,7 +183,9 @@ fun NewReportScreen(
         }
     }
 
-    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { photo = it }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) photo = uri
+    }
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         if (success) photo = cameraUri
     }
@@ -190,21 +193,27 @@ fun NewReportScreen(
     val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result.values.any { it }) {
             locating = true
+            val addressAtStart = address
             scope.launch {
                 val point = withTimeoutOrNull(10_000) { currentLocation(context) }
-                locating = false
                 if (point == null) {
-                    message = "Không lấy được GPS tự động. Bạn vẫn có thể nhập địa chỉ bằng tay."
+                    message = "Không lấy được tọa độ. Bạn vẫn có thể nhập địa chỉ bằng tay."
                     isSuccessMessage = false
                 } else {
                     latitude = point.first
                     longitude = point.second
-                    message = "Đã lấy tọa độ GPS hiện trường chính xác."
+                    val resolved = withTimeoutOrNull(4_000) { resolveReportAddress(context, point.first, point.second) }
+                    if (address == addressAtStart) {
+                        address = resolved ?: String.format(Locale.US, "%.5f, %.5f", point.first, point.second)
+                        voiceLocation = ""
+                    }
+                    message = "Đã lấy tọa độ hiện trường."
                     isSuccessMessage = true
                 }
+                locating = false
             }
         } else {
-            message = "Ứng dụng cần được cấp quyền vị trí để tự động gắn tọa độ GPS."
+            message = "Hãy cấp quyền vị trí để lấy tọa độ."
             isSuccessMessage = false
         }
     }
@@ -402,7 +411,7 @@ fun NewReportScreen(
                         val isSelected = category == name
                         FilterChip(
                             selected = isSelected,
-                            onClick = { category = name },
+                            onClick = { manualCategory = true; category = name },
                             label = {
                                 Text(
                                     text = name,
@@ -529,7 +538,7 @@ fun NewReportScreen(
 
                 OutlinedTextField(
                     value = address,
-                    onValueChange = { address = it },
+                    onValueChange = { address = it; voiceLocation = "" },
                     placeholder = { Text("Số nhà, ngõ/ngách, tên đường, phường/xã...", fontSize = 13.sp, color = OpenCityColors.TextLight) },
                     leadingIcon = {
                         Icon(imageVector = Icons.Default.Place, contentDescription = null, tint = OpenCityColors.BrandAzure)
@@ -565,7 +574,7 @@ fun NewReportScreen(
                             ) {
                                 Icon(imageVector = Icons.Default.MyLocation, contentDescription = null, tint = OpenCityColors.BrandMintDark, modifier = Modifier.size(16.dp))
                                 Text(
-                                    text = "GPS: %.5f, %.5f".format(latitude, longitude),
+                                    text = "Tọa độ %.5f, %.5f".format(latitude, longitude),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = OpenCityColors.BrandMintDark
@@ -597,10 +606,10 @@ fun NewReportScreen(
                         ) {
                             if (locating) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = OpenCityColors.BrandAzure)
-                                Text("Đang định vị vệ tinh GPS...", fontSize = 13.sp)
+                                Text("Đang lấy tọa độ…", fontSize = 13.sp)
                             } else {
                                 Icon(imageVector = Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text("Lấy tọa độ GPS tự động", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("Lấy tọa độ", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -669,6 +678,8 @@ fun NewReportScreen(
 
                 photo?.let { uri ->
                     Spacer(Modifier.height(10.dp))
+                    ReportPhotoPreview(context, uri)
+                    Spacer(Modifier.height(8.dp))
                     Surface(
                         color = OpenCityColors.BrandAzureLight,
                         shape = RoundedCornerShape(10.dp),
@@ -751,7 +762,7 @@ fun NewReportScreen(
                         }
                     }
                 },
-                enabled = !busy,
+                enabled = !busy && !isRecording && !transcribing && !locating,
                 modifier = Modifier.weight(2f).height(52.dp),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OpenCityColors.BrandAzure)
@@ -803,6 +814,77 @@ private suspend fun currentLocation(context: Context): Pair<Double, Double>? {
             if (continuation.isActive) {
                 continuation.resume(point?.let { it.latitude to it.longitude })
             }
+        }
+    }
+}
+
+private suspend fun resolveReportAddress(context: Context, latitude: Double, longitude: Double): String? {
+    if (!Geocoder.isPresent()) return null
+    val geocoder = Geocoder(context, Locale.forLanguageTag("vi-VN"))
+    val result = try {
+        if (Build.VERSION.SDK_INT >= 33) {
+            suspendCancellableCoroutine<Address?> { continuation ->
+                geocoder.getFromLocation(latitude, longitude, 1, object : Geocoder.GeocodeListener {
+                    override fun onGeocode(addresses: MutableList<Address>) {
+                        if (continuation.isActive) continuation.resume(addresses.firstOrNull())
+                    }
+                    override fun onError(errorMessage: String?) {
+                        if (continuation.isActive) continuation.resume(null)
+                    }
+                })
+            }
+        } else {
+            withContext(Dispatchers.IO) {
+                @Suppress("DEPRECATION")
+                geocoder.getFromLocation(latitude, longitude, 1)?.firstOrNull()
+            }
+        }
+    } catch (_: IOException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+    return result?.getAddressLine(0)?.trim()?.takeIf { it.isNotEmpty() && it.length <= 250 }
+}
+
+@Composable
+private fun ReportPhotoPreview(context: Context, uri: Uri) {
+    var enlarged by remember(uri) { mutableStateOf(false) }
+    val photo by produceState<Bitmap?>(null, uri) {
+        value = null
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val resolver = context.contentResolver
+                if (Build.VERSION.SDK_INT >= 28) {
+                    ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+                        val largestSide = maxOf(info.size.width, info.size.height)
+                        val sample = maxOf(1, (largestSide + 1199) / 1200)
+                        decoder.setTargetSampleSize(sample)
+                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    }
+                } else {
+                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+                    var sample = 1
+                    while (maxOf(options.outWidth, options.outHeight) / sample > 1200) sample *= 2
+                    options.inJustDecodeBounds = false
+                    options.inSampleSize = sample
+                    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+                }
+            }.getOrNull()
+        }
+    }
+    val bitmap = photo
+    if (bitmap != null) {
+        val image = remember(bitmap) { bitmap.asImageBitmap() }
+        Image(image, "Xem trước ảnh minh chứng",
+            Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(10.dp))
+                .background(OpenCityColors.SurfaceBg).clickable(onClickLabel = "Mở ảnh") { enlarged = true },
+            contentScale = ContentScale.Fit)
+        if (enlarged) {
+            AlertDialog(onDismissRequest = { enlarged = false },
+                text = { Image(image, "Ảnh minh chứng", Modifier.fillMaxWidth(), contentScale = ContentScale.Fit) },
+                confirmButton = { TextButton(onClick = { enlarged = false }) { Text("Đóng") } })
         }
     }
 }

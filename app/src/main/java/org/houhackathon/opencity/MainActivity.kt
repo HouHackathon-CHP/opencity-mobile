@@ -608,6 +608,7 @@ private fun OpenCityApp(
                 } else {
 
                     when (page) {
+                        "apps" -> CitizenAppsScreen(api, revision)
 
                         "home" -> HomeScreen(
 
@@ -795,6 +796,7 @@ private fun OpenCityApp(
 
                         "parking" -> ParkingScreen(api = api, revision = revision)
 
+                        "pharmacies" -> HealthcareScreen(api = api, revision = revision, initialCategory = "pharmacy")
                         "healthcare" -> HealthcareScreen(api = api, revision = revision, initialCategory = "all")
 
                         "education" -> EducationScreen(api = api, revision = revision)
@@ -1059,6 +1061,7 @@ private fun OpenCityApp(
 
 private fun pageTitle(page: String, detailKind: String = ""): String = when (page) {
 
+    "apps" -> "Ứng dụng nghiệp vụ"
     "reports" -> "Hồ sơ phản ánh"
 
     "news" -> "Tin tức & Cảnh báo"
@@ -1083,6 +1086,7 @@ private fun pageTitle(page: String, detailKind: String = ""): String = when (pag
 
     "parking" -> "Bãi đỗ xe"
 
+    "pharmacies" -> "Cơ sở dược"
     "healthcare" -> "Y tế & Cấp cứu"
 
     "education" -> "Giáo dục & Trường học"

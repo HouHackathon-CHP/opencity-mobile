@@ -7,14 +7,26 @@ và dự án này tuân thủ [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Chưa phát hành
 
+### Bảo trì
+- **license**: cover license audit document in REUSE metadata - Trần Trọng Chiến ([@blueMonkey23](https://github.com/blueMonkey23)) in [a8c9781](https://github.com/HouHackathon-CHP/opencity-mobile/commit/a8c978196f2ec8e2eab3893dc4d3f2dc5c9af84f)
+- **license**: annotate traffic simulation screen - Trần Trọng Chiến ([@blueMonkey23](https://github.com/blueMonkey23)) in [808d6cb](https://github.com/HouHackathon-CHP/opencity-mobile/commit/808d6cbd39eacf3040764375386cffa69e0906d3)
+
+### Các thay đổi khác
+- Merge pull request #32 from HouHackathon-CHP/dev - Trần Trọng Chiến ([@blueMonkey23](https://github.com/blueMonkey23)) in [1a48a60](https://github.com/HouHackathon-CHP/opencity-mobile/commit/1a48a6074dc50315a86643e90329ae794361a7cf)
+- Merge remote-tracking branch 'origin/main' into dev - Trần Trọng Chiến ([@blueMonkey23](https://github.com/blueMonkey23)) in [f380ee2](https://github.com/HouHackathon-CHP/opencity-mobile/commit/f380ee2171ff1c25e1886ca0fd6bb3995d9b0574)
+
 ### Kiểm thử
 - add JVM unit tests; chore(compliance): REUSE/SPDX and community templates - Nguyễn Hà Phương ([@ourstorycomic](https://github.com/ourstorycomic)) in [90b0be3](https://github.com/HouHackathon-CHP/opencity-mobile/commit/90b0be3cefc91228a488de89fae31a8fdf8a46f4)
 
 ### Tài liệu
+- **changelog**: update CHANGELOG.md [skip ci] - github-actions[bot] in [4970f3c](https://github.com/HouHackathon-CHP/opencity-mobile/commit/4970f3c6fa4571c6702d899c716c1d4c39fcd0ba)
 - **changelog**: update CHANGELOG.md [skip ci] - github-actions[bot] in [e6efd76](https://github.com/HouHackathon-CHP/opencity-mobile/commit/e6efd76f28fee4e5fbba9b606c8e1848b7463103)
 
 ### Đã sửa
 - **map**: stop pulling the camera back to the user after they pan or zoom - Nguyễn Hà Phương ([@ourstorycomic](https://github.com/ourstorycomic)) in [4c4aff3](https://github.com/HouHackathon-CHP/opencity-mobile/commit/4c4aff37c2769d6065144fb0cf588ac613233ab3)
+
+### Đã thêm
+- **traffic**: add Android SUMO simulation playback - Trần Trọng Chiến ([@blueMonkey23](https://github.com/blueMonkey23)) in [e24c6cb](https://github.com/HouHackathon-CHP/opencity-mobile/commit/e24c6cb4494e5ed79c4c89d75ccab68755288187)
 ## [1.1.0] - 2026-12-06
 
 ### Bảo trì

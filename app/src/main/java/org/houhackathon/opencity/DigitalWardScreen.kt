@@ -280,6 +280,8 @@ fun DigitalWardScreen(api: ApiClient, revision: Int, onNavigate: (String) -> Uni
             }
         } else {
             WardBoundaryMapView(
+                api = api,
+                revision = revision,
                 boundariesGeoJson = boundariesGeoJson,
                 wards = wards,
                 selectedWard = selectedWard,
@@ -292,6 +294,8 @@ fun DigitalWardScreen(api: ApiClient, revision: Int, onNavigate: (String) -> Uni
 
 @Composable
 private fun WardBoundaryMapView(
+    api: ApiClient,
+    revision: Int,
     boundariesGeoJson: String?,
     wards: List<WardItem>,
     selectedWard: WardItem?,
@@ -450,6 +454,16 @@ private fun WardBoundaryMapView(
         }
 
         selectedWard?.let { ward ->
+            val detail by produceState<JSONObject?>(null, ward.id, revision) {
+                value = null
+                try {
+                    value = api.item("/wards/" + android.net.Uri.encode(ward.id))
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // The boundary data still provides the ward name and code.
+                }
+            }
             Surface(
                 color = OpenCityColors.CardBg,
                 shape = RoundedCornerShape(18.dp),
@@ -465,6 +479,15 @@ private fun WardBoundaryMapView(
                         }
                         IconButton(onClick = { onSelectWard(null) }) {
                             Icon(Icons.Default.Close, contentDescription = "Đóng")
+                        }
+                    }
+                    detail?.let { info ->
+                        val area = info.optDouble("area_km2", 0.0)
+                        if (area > 0) Text("Diện tích: $area km²")
+                        val population = info.optLong("population")
+                        if (population > 0) Text("Dân số ước tính: $population")
+                        for ((field, label) in listOf("office_address" to "Trụ sở", "phone" to "Điện thoại", "office_hours" to "Giờ làm việc")) {
+                            info.optString(field).takeIf { it.isNotBlank() && it != "null" }?.let { Text("$label: $it") }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {

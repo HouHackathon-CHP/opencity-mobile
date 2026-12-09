@@ -209,16 +209,19 @@ class AuthManager(context: Context) {
             return@suspendCancellableCoroutine
         }
         val requestedState = state
+        val savedSession = requestedState.jsonSerializeString()
         requestedState.performActionWithFreshTokens(service) { token, _, error ->
             if (state !== requestedState) {
                 continuation.resumeWith(Result.failure(IllegalStateException("Đã đăng xuất.")))
                 return@performActionWithFreshTokens
             }
             if (token == null) {
-                if (error != null) {
+                if (error?.error == "invalid_grant") {
                     signedIn = false
                     store.clear()
                     state = AuthState()
+                } else if (!requestedState.isAuthorized) {
+                    state = AuthState.jsonDeserialize(savedSession)
                 }
                 continuation.resumeWith(Result.failure(IllegalStateException(error?.errorDescription ?: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.")))
             } else {
