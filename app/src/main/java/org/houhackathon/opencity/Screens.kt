@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 
 import androidx.compose.ui.unit.sp
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 import org.json.JSONObject
@@ -1540,10 +1541,13 @@ fun ListScreen(
 
 
 
-    LaunchedEffect(path, revision, reload) {
+    val signedIn = api.auth.signedIn
 
-        if (!api.auth.signedIn && !api.isPublicRead(path)) {
+    LaunchedEffect(path, revision, reload, signedIn) {
 
+        if (!signedIn && !api.isPublicRead(path)) {
+
+            rawItems = emptyList()
             loading = false
 
             error = "Yêu cầu đăng nhập tài khoản công dân DX-OS để sử dụng tính năng này."
@@ -1559,6 +1563,10 @@ fun ListScreen(
             rawItems = api.list(path)
 
             error = null
+
+        } catch (cancelled: CancellationException) {
+
+            throw cancelled
 
         } catch (e: Exception) {
 
@@ -1614,11 +1622,15 @@ fun ListScreen(
 
 
 
-    val filteredItems = remember(rawItems, selectedFilter) {
+    var reportQuery by remember(path) { mutableStateOf("") }
+    val filteredItems = remember(rawItems, selectedFilter, reportQuery) {
+        val matching = if (kind == "report" && reportQuery.isNotBlank()) rawItems.filter { report ->
+            listOf("title", "description", "address", "id").any { report.text(it).contains(reportQuery.trim(), ignoreCase = true) }
+        } else rawItems
 
-        if (selectedFilter == "all") rawItems
+        if (selectedFilter == "all") matching
 
-        else rawItems.filter { item ->
+        else matching.filter { item ->
 
             when (kind) {
 
@@ -1628,7 +1640,7 @@ fun ListScreen(
 
                     when (selectedFilter) {
 
-                        "submitted" -> st in setOf("submitted", "new", "triage", "open")
+                        "submitted" -> st in setOf("submitted", "new", "triaged", "triage", "open")
 
                         "in_progress" -> st in setOf("in_progress", "processing", "assigned")
 
@@ -1652,13 +1664,7 @@ fun ListScreen(
 
 
 
-    val isAuthError = (!api.auth.signedIn && !api.isPublicRead(path)) ||
-
-            error?.contains("đăng nhập", ignoreCase = true) == true ||
-
-            error?.contains("token", ignoreCase = true) == true ||
-
-            error?.contains("xác thực", ignoreCase = true) == true
+    val isAuthError = !signedIn && !api.isPublicRead(path)
 
 
 
@@ -1753,6 +1759,16 @@ fun ListScreen(
         Spacer(Modifier.height(14.dp))
 
 
+
+        if (kind == "report") {
+            OutlinedTextField(
+                value = reportQuery,
+                onValueChange = { reportQuery = it },
+                label = { Text("Tìm phản ánh theo tiêu đề hoặc địa chỉ") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+        }
 
         // Filter Chips Row
 
@@ -2282,9 +2298,13 @@ fun DetailScreen(
 
 
 
-    LaunchedEffect(path, revision, localRevision) {
+    val signedIn = api.auth.signedIn
 
-        if (!api.auth.signedIn && !api.isPublicRead(path)) {
+    LaunchedEffect(path, revision, localRevision, signedIn) {
+
+        if (!signedIn && !api.isPublicRead(path)) {
+
+            item = null
 
             error = "Yêu cầu đăng nhập tài khoản công dân DX-OS để xem chi tiết."
 
@@ -2297,6 +2317,10 @@ fun DetailScreen(
             item = api.item(path)
 
             error = null
+
+        } catch (cancelled: CancellationException) {
+
+            throw cancelled
 
         } catch (e: Exception) {
 
@@ -2370,13 +2394,7 @@ fun DetailScreen(
 
 
 
-        val isAuthError = (!api.auth.signedIn && !api.isPublicRead(path)) ||
-
-                error?.contains("đăng nhập", ignoreCase = true) == true ||
-
-                error?.contains("token", ignoreCase = true) == true ||
-
-                error?.contains("xác thực", ignoreCase = true) == true
+        val isAuthError = !signedIn && !api.isPublicRead(path)
 
 
 
@@ -2659,6 +2677,8 @@ fun DetailScreen(
                 }
 
 
+
+                ReportEvidence(api, id, data)
 
                 // Tiến trình xử lý
 
